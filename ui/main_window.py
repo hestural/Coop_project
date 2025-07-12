@@ -16,12 +16,11 @@ class Sidebar(QFrame):
             QFrame {
                 background-color: #202020;
                 border-right: 1px solid #2c2c2c;
-                border-radius: 20px;
             }
             QPushButton {
                 color: white;
                 text-align: left;
-                font-size: 16px;
+                font-size: 14px;
                 padding: 10px;
                 border: none;
                 border-radius: 8px;
@@ -30,12 +29,12 @@ class Sidebar(QFrame):
                 background-color: #2c2c38;
             }
         """)
-        self.setFixedWidth(120)
-        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+        self.setMinimumWidth(120)
+        self.setMaximumWidth(9999)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
         self.layout = QVBoxLayout(self)
         self.layout.setContentsMargins(0, 20, 0, 20)
 
-        # Navigation items: (label, icon_path)
         self.buttons = []
         self.labels = ["Dashboard", "Control Panel", "Real-Time Plot", "Settings"]
         icon_paths = [
@@ -47,7 +46,7 @@ class Sidebar(QFrame):
         for label, icon_path in zip(self.labels, icon_paths):
             btn = QPushButton(label)
             btn.setIcon(QIcon(icon_path))
-            btn.setIconSize(QSize(24, 24))
+            btn.setIconSize(QSize(32, 32))
             btn.setCursor(Qt.PointingHandCursor)
             btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             self.layout.addWidget(btn)
@@ -56,14 +55,19 @@ class Sidebar(QFrame):
         self.layout.addStretch()
 
     def set_collapsed(self, collapsed):
-        for i, btn in enumerate(self.buttons):
-            if collapsed:
+        if collapsed:
+            for btn in self.buttons:
                 btn.setText("")
-                btn.setFixedWidth(40)
-            else:
+                btn.setFixedWidth(54)
+            self.setMinimumWidth(54)
+            self.setMaximumWidth(54)
+        else:
+            for i, btn in enumerate(self.buttons):
                 btn.setText(self.labels[i])
-                btn.setFixedWidth(120)
-        self.setFixedWidth(40 if collapsed else 120)
+                btn.setFixedWidth(16777215)
+            self.setMinimumWidth(120)
+            self.setMaximumWidth(16777215)
+
 
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -104,7 +108,7 @@ class MainWindow(QMainWindow):
         timer = QTimer(self)
         timer.timeout.connect(self.update_time)
         timer.start(1000)
-        self.main_layout.addWidget(self.top_bar)  # <-- TopBar added first
+        self.main_layout.addWidget(self.top_bar)
 
         # --- Main content area as a QWidget with its own layout ---
         self.content_widget = QWidget()
@@ -136,6 +140,10 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentWidget(self.dashboard_page)
         self.content_layout.addWidget(self.stack, 1)
 
+        # Make it possible to switch between pages
+        for idx, btn in enumerate(self.sidebar.buttons):
+            btn.clicked.connect(lambda checked, i=idx: self.stack.setCurrentIndex(i))
+            
         # Add the content widget to the main layout (after TopBar)
         self.main_layout.addWidget(self.content_widget)
 
