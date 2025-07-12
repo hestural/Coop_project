@@ -3,7 +3,9 @@ from PySide6.QtWidgets import (
     QPushButton, QLabel, QStackedWidget, QSizePolicy, QFrame
 )
 from PySide6.QtGui import QIcon, QFont
-from PySide6.QtCore import Qt, QTimer, QDateTime, QPropertyAnimation, QSize
+from PySide6.QtCore import Qt, QTimer, QDateTime, QPropertyAnimation, QSize, QPoint
+import qtawesome as qta
+
 from ui.pages.dashboard import DashboardPage
 from ui.pages.control_panel import ControlPanelPage
 from ui.pages.real_time_plot import RealTimePlotPage
@@ -16,6 +18,7 @@ class Sidebar(QFrame):
             QFrame {
                 background-color: #202020;
                 border-right: 1px solid #2c2c2c;
+                border-radius: 20px;
             }
             QPushButton {
                 color: white;
@@ -68,15 +71,37 @@ class Sidebar(QFrame):
             self.setMinimumWidth(120)
             self.setMaximumWidth(16777215)
 
+class DraggableTopBar(QWidget):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._drag_active = False
+        self._drag_position = QPoint()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._drag_active = True
+            self._drag_position = event.globalPosition().toPoint() - self.window().frameGeometry().topLeft()
+            event.accept()
+
+    def mouseMoveEvent(self, event):
+        if self._drag_active and event.buttons() & Qt.LeftButton:
+            self.window().move(event.globalPosition().toPoint() - self._drag_position)
+            event.accept()
+
+    def mouseReleaseEvent(self, event):
+        self._drag_active = False
+        event.accept()
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Electrochem Application")
+        self.setWindowFlags(Qt.FramelessWindowHint)
+        # self.setWindowTitle("Electrochem Application")
         self.setGeometry(100, 100, 1280, 700)
         self.sidebar_margin = 15
         self.sidebar_expanded_width = 120
         self.sidebar_collapsed_width = 40
+
         self.init_ui()
         self.apply_styles()
 
@@ -88,7 +113,7 @@ class MainWindow(QMainWindow):
         self.main_layout.setSpacing(0)
 
         # Top Bar
-        self.top_bar = QWidget()
+        self.top_bar = DraggableTopBar()
         self.top_bar.setObjectName("TopBar")
         self.top_bar.setFixedHeight(60)
         top_bar_layout = QHBoxLayout(self.top_bar)
@@ -99,11 +124,37 @@ class MainWindow(QMainWindow):
         self.menu_button.setObjectName("MenuButton")
         self.title_label = QLabel("Dashboard")
         self.title_label.setFont(QFont("Segoe UI", 16, QFont.Bold))
+        
+        # Window control buttons
+        self.min_btn = QPushButton()
+        self.min_btn.setIcon(qta.icon('fa5s.window-minimize', color = '#ffffff'))
+        self.min_btn.setIconSize(QSize(15, 15))
+        
+        self.max_btn = QPushButton()
+        self.max_btn.setIcon(qta.icon('fa5s.window-maximize', color = '#ffffff'))
+        self.max_btn.setIconSize(QSize(15, 15))
+        
+        self.close_btn = QPushButton()
+        self.close_btn.setIcon(qta.icon('fa5s.times', color = '#ffffff'))
+        self.close_btn.setIconSize(QSize(15, 15))
+        
+        for btn in [self.min_btn, self.max_btn, self.close_btn]:
+            btn.setFixedSize(36, 36)
+            btn.setStyleSheet("background: none; color: white; border: none; font-size: 18px;")
+            btn.setCursor(Qt.PointingHandCursor)
+        
         top_bar_layout.addWidget(self.menu_button)
         top_bar_layout.addWidget(self.title_label)
+        
         top_bar_layout.addStretch()
         self.datetime_label = QLabel()
-        top_bar_layout.addWidget(self.datetime_label)
+        top_bar_layout.addWidget(self.datetime_label, alignment=Qt.AlignHCenter)
+        top_bar_layout.addStretch()
+        
+        top_bar_layout.addWidget(self.min_btn)
+        top_bar_layout.addWidget(self.max_btn)
+        top_bar_layout.addWidget(self.close_btn)
+
         self.update_time()
         timer = QTimer(self)
         timer.timeout.connect(self.update_time)
@@ -143,7 +194,12 @@ class MainWindow(QMainWindow):
         # Make it possible to switch between pages
         for idx, btn in enumerate(self.sidebar.buttons):
             btn.clicked.connect(lambda checked, i=idx: self.stack.setCurrentIndex(i))
-            
+        
+        # Make the window control buttons work
+        self.close_btn.clicked.connect(self.close)
+        self.min_btn.clicked.connect(self.showMinimized)
+        self.max_btn.clicked.connect(lambda: self.showMaximized() if not self.isMaximized() else self.showNormal())
+        
         # Add the content widget to the main layout (after TopBar)
         self.main_layout.addWidget(self.content_widget)
 
