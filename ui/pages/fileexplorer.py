@@ -3,10 +3,11 @@ from PySide6.QtWidgets import (
     QPushButton, QFileDialog, QLabel, QToolBar, QFrame, QMessageBox
 )
 from PySide6.QtGui import QIcon, QFont
-from PySide6.QtCore import Qt, QSize
+from PySide6.QtCore import Qt, QSize, Signal
 import os
 
 class FileExplorerPage(QWidget):
+    plot_requested = Signal(str)
     def __init__(self, data_folder="data"):
         super().__init__()
         self.data_folder = os.path.abspath(data_folder)
@@ -116,6 +117,7 @@ class FileExplorerPage(QWidget):
 
     def plot_file(self, filepath):
         print("Plotting file:", filepath)
+        self.plot_requested.emit(filepath)
 
     def ai_file(self, filepath):
         print("AI analyzing file:", filepath)

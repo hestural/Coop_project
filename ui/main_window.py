@@ -3,7 +3,7 @@ from PySide6.QtWidgets import (
     QPushButton, QLabel, QStackedWidget, QSizePolicy, QFrame
 )
 from PySide6.QtGui import QIcon, QFont
-from PySide6.QtCore import Qt, QTimer, QDateTime, QPropertyAnimation, QSize, QPoint
+from PySide6.QtCore import Qt, QTimer, QDateTime, QPropertyAnimation, QSize, QPoint, Signal
 import qtawesome as qta
 
 from ui.pages.dashboard import DashboardPage
@@ -187,6 +187,10 @@ class MainWindow(QMainWindow):
         self.real_time_plot_page = RealTimePlotPage()
         self.settings_page = SettingsPage()
         self.fileexploer_page = FileExplorerPage()
+        
+        # Testing the connect
+        self.fileexploer_page.plot_requested.connect(self.real_time_plot_page.add_plot_card)
+        
         self.stack.addWidget(self.dashboard_page)
         self.stack.addWidget(self.control_panel_page)
         self.stack.addWidget(self.real_time_plot_page)

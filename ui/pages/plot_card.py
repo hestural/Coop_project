@@ -1,0 +1,176 @@
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QLabel, QComboBox, QPushButton
+from PySide6.QtGui import QIcon, QPixmap, QImage
+from PySide6.QtCore import Qt
+
+import matplotlib.pyplot as plt
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from io import BytesIO
+
+import qtawesome as qta
+import pandas as pd
+import os
+
+class PlotCard(QFrame):
+    def __init__(self, file_path, remove_callback=None):
+        super().__init__()
+        self.file_path = file_path
+        self.remove_callback = remove_callback
+        self.setStyleSheet("""
+            QFrame {
+                background: #21213a;
+                border-radius: 18px;
+                border: 1.5px solid #2e2e48;
+            }
+            QComboBox {
+                background: #292942;
+                color: #eee;
+                border-radius: 7px;
+                padding: 3px 10px;
+                font-size: 13px;
+                border: 1px solid #38385A;
+            }
+            QComboBox QAbstractItemView {
+                background: #232338;
+                color: #eee;
+                selection-background-color: #353556;
+                selection-color: #FFB14C;
+                border-radius: 6px;
+            }
+            QPushButton {
+                background: #353556;
+                color: #fff;
+                border-radius: 8px;
+                font-size: 13px;
+                padding: 5px 6px;
+            }
+            QPushButton:hover {
+                background: #555576;
+                color: #FFB14C;
+            }
+        """)
+        self.setMinimumWidth(340)
+        self.setMaximumWidth(420)
+        self.setMinimumHeight(260)
+        self.setMaximumHeight(600)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 12, 16, 12)
+        lay.setSpacing(12)
+
+        # Top info and close
+        hl = QHBoxLayout()
+        fname = os.path.basename(file_path)
+        label = QLabel(f"<b>{fname}</b>")
+        label.setStyleSheet("color: #FFC864; font-size: 15px;")
+        hl.addWidget(label)
+        hl.addStretch()
+        close_btn = QPushButton(QIcon(qta.icon('fa5s.times', color = '#ffffff')), "")
+        close_btn.setToolTip("Close card")
+        close_btn.setFixedSize(24, 24)
+        close_btn.setIconSize(close_btn.size())
+        close_btn.clicked.connect(self.remove_self)
+        hl.addWidget(close_btn)
+        lay.addLayout(hl)
+
+        # Load CSV/Excel
+        try:
+            if file_path.endswith(('.xls', '.xlsx')):
+                df = pd.read_excel(file_path)
+            else:
+                df = pd.read_csv(file_path)
+        except Exception as e:
+            lay.addWidget(QLabel(f"<font color=red>Could not load file:<br>{e}</font>"))
+            return
+
+        self.df = df
+        columns = list(df.columns)
+        if len(columns) < 2:
+            lay.addWidget(QLabel("File needs at least two columns."))
+            return
+
+        # X/Y selector
+        xy_lay = QHBoxLayout()
+        xy_lay.addWidget(QLabel("<b>X:</b>"))
+        self.xbox = QComboBox()
+        self.xbox.addItems(columns)
+        xy_lay.addWidget(self.xbox)
+        xy_lay.addWidget(QLabel("<b>Y:</b>"))
+        self.ybox = QComboBox()
+        self.ybox.addItems(columns)
+        self.ybox.setCurrentIndex(1 if len(columns) > 1 else 0)
+        xy_lay.addWidget(self.ybox)
+        plot_btn = QPushButton("Plot")
+        plot_btn.clicked.connect(self.plot)
+        xy_lay.addWidget(plot_btn)
+        lay.addLayout(xy_lay)
+
+        self.preview = QLabel("Plot will appear here!")
+        self.preview.setStyleSheet("color:#99a; font-size:13px; background:#252546; border-radius:11px; min-height:120px;")
+        self.preview.setAlignment(Qt.AlignCenter)
+        lay.addWidget(self.preview, 1)
+
+        # Export/Stats buttons
+        action_bar = QHBoxLayout()
+        export_btn = QPushButton(QIcon("ui/pages/assets/export.svg"), "")
+        export_btn.setToolTip("Export plot")
+        export_btn.setFixedSize(26, 26)
+        export_btn.clicked.connect(self.export_plot)
+        stats_btn = QPushButton(QIcon("ui/pages/assets/stats.svg"), "")
+        stats_btn.setToolTip("Show basic stats")
+        stats_btn.setFixedSize(26, 26)
+        stats_btn.clicked.connect(self.show_stats)
+        action_bar.addWidget(export_btn)
+        action_bar.addWidget(stats_btn)
+        action_bar.addStretch()
+        lay.addLayout(action_bar)
+
+        # Initial plot
+        self.plot()
+
+    def remove_self(self):
+        if self.remove_callback:
+            self.remove_callback(self)
+
+    def plot(self):
+        x = self.xbox.currentText()
+        y = self.ybox.currentText()
+        if x not in self.df.columns or y not in self.df.columns:
+            self.preview.setText("Invalid selection.")
+            return
+
+        # Professional small plot with axes, ticks, labels
+        fig, ax = plt.subplots(figsize=(3.3, 1.6), dpi=100)
+        fig.patch.set_alpha(0)
+        ax.plot(self.df[x].head(300), self.df[y].head(300), color="#40B7FF", linewidth=2.0, alpha=0.98)
+
+        # Axis labels (shortened for space)
+        ax.set_xlabel(x, fontsize=9, color="#bbc")
+        ax.set_ylabel(y, fontsize=9, color="#bbc")
+        # Show ticks, but make them small and subtle
+        ax.tick_params(axis='both', which='both', labelsize=8, colors="#888")
+        ax.grid(True, linestyle=":", linewidth=0.6, color="#B8DBF6", alpha=0.28)
+        # Remove only top/right spines for modern look
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        # Set margins for breathing room
+        ax.margins(0.08)
+
+        plt.tight_layout(pad=0.25, rect=[0, 0, 1, 1])
+        buf = BytesIO()
+        plt.savefig(buf, format='png', bbox_inches='tight', transparent=True, pad_inches=0)
+        plt.close(fig)
+        buf.seek(0)
+        image = QImage.fromData(buf.getvalue())
+        pixmap = QPixmap.fromImage(image)
+        self.preview.setPixmap(pixmap)
+
+    def export_plot(self):
+        print("Export plot (implement)")
+
+    def show_stats(self):
+        x = self.xbox.currentText()
+        y = self.ybox.currentText()
+        msg = f"<b>{x} stats:</b><br>{self.df[x].describe().to_string()}<br><br>"
+        msg += f"<b>{y} stats:</b><br>{self.df[y].describe().to_string()}"
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.information(self, "Stats", msg.replace("\n", "<br>"))
