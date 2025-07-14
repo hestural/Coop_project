@@ -10,6 +10,7 @@ from ui.pages.dashboard import DashboardPage
 from ui.pages.control_panel import ControlPanelPage
 from ui.pages.real_time_plot import RealTimePlotPage
 from ui.pages.settings import SettingsPage
+from ui.pages.fileexplorer import FileExplorerPage
 
 class Sidebar(QFrame):
     def __init__(self):
@@ -39,11 +40,12 @@ class Sidebar(QFrame):
         self.layout.setContentsMargins(0, 20, 0, 20)
 
         self.buttons = []
-        self.labels = ["Dashboard", "Control Panel", "Real-Time Plot", "Settings"]
+        self.labels = ["Dashboard", "Control Panel", "Real-Time Plot", "File Explorer", "Settings"]
         icon_paths = [
             "ui/pages/assets/dashboard.svg",
             "ui/pages/assets/panel.svg",
             "ui/pages/assets/plot.svg",
+            "ui/pages/assets/files.svg",
             "ui/pages/assets/settings.svg"
         ]
         for label, icon_path in zip(self.labels, icon_paths):
@@ -161,7 +163,7 @@ class MainWindow(QMainWindow):
         timer.start(1000)
         self.main_layout.addWidget(self.top_bar)
 
-        # --- Main content area as a QWidget with its own layout ---
+        # Main content area
         self.content_widget = QWidget()
         self.content_layout = QHBoxLayout(self.content_widget)
         self.content_layout.setContentsMargins(self.sidebar_margin, 10, 0, 20)
@@ -184,9 +186,11 @@ class MainWindow(QMainWindow):
         self.control_panel_page = ControlPanelPage()
         self.real_time_plot_page = RealTimePlotPage()
         self.settings_page = SettingsPage()
+        self.fileexploer_page = FileExplorerPage()
         self.stack.addWidget(self.dashboard_page)
         self.stack.addWidget(self.control_panel_page)
         self.stack.addWidget(self.real_time_plot_page)
+        self.stack.addWidget(self.fileexploer_page)
         self.stack.addWidget(self.settings_page)
         self.stack.setCurrentWidget(self.dashboard_page)
         self.content_layout.addWidget(self.stack, 1)
@@ -195,7 +199,7 @@ class MainWindow(QMainWindow):
         for idx, btn in enumerate(self.sidebar.buttons):
             btn.clicked.connect(lambda checked, i=idx: self.stack.setCurrentIndex(i))
         
-        # Make the window control buttons work
+        # window control buttons
         self.close_btn.clicked.connect(self.close)
         self.min_btn.clicked.connect(self.showMinimized)
         self.max_btn.clicked.connect(lambda: self.showMaximized() if not self.isMaximized() else self.showNormal())
