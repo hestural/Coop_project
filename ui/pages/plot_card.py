@@ -1,3 +1,7 @@
+import os
+import pandas as pd
+import numpy as np
+
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QLabel, QComboBox, QPushButton
 from PySide6.QtGui import QIcon, QPixmap, QImage, QCursor
 from PySide6.QtCore import Qt
@@ -7,9 +11,6 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from io import BytesIO
 from ui.pages.mplplot import MPLPlotDialog
 import qtawesome as qta
-import pandas as pd
-import os
-import numpy as np
 
 class PlotCard(QFrame):
     def __init__(self, file_path, remove_callback=None, x_init=None, y_init=None):
