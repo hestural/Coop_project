@@ -9,6 +9,7 @@ from ui.pages.mplplot import MPLPlotDialog
 import qtawesome as qta
 import pandas as pd
 import os
+import numpy as np
 
 class PlotCard(QFrame):
     def __init__(self, file_path, remove_callback=None, x_init=None, y_init=None):
