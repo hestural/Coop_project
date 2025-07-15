@@ -1,11 +1,11 @@
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QLabel, QComboBox, QPushButton
-from PySide6.QtGui import QIcon, QPixmap, QImage
+from PySide6.QtGui import QIcon, QPixmap, QImage, QCursor
 from PySide6.QtCore import Qt
 
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from io import BytesIO
-
+from ui.pages.mplplot import MPLPlotDialog
 import qtawesome as qta
 import pandas as pd
 import os
@@ -104,10 +104,13 @@ class PlotCard(QFrame):
         xy_lay.addWidget(plot_btn)
         lay.addLayout(xy_lay)
 
-        self.preview = QLabel("Plot will appear here!")
+        self.preview = QLabel()
+        self.preview.setCursor(QCursor(Qt.PointingHandCursor))
+        self.preview.setToolTip("Click to enlarge")
         self.preview.setStyleSheet("color:#99a; font-size:13px; background:#252546; border-radius:11px; min-height:120px;")
         self.preview.setAlignment(Qt.AlignCenter)
         lay.addWidget(self.preview, 1)
+        self.preview.mousePressEvent = self.open_large_plot
 
         # Export/Stats buttons
         action_bar = QHBoxLayout()
@@ -130,6 +133,28 @@ class PlotCard(QFrame):
     def remove_self(self):
         if self.remove_callback:
             self.remove_callback(self)
+            
+    def open_large_plot(self, event=None):
+        xcol = self.xbox.currentText()
+        ycol = self.ybox.currentText()
+        x_data = self.df[xcol]
+        y_data = self.df[ycol]
+
+        # Make sure x and y are always numbers for matplotlib
+        try:
+            x = pd.to_numeric(x_data, errors='coerce')
+            if x.isnull().all():
+                raise Exception
+        except Exception:
+            # Try to parse as datetime, or fallback to index
+            try:
+                x = pd.to_datetime(x_data)
+            except Exception:
+                x = np.arange(len(x_data))
+
+        y = pd.to_numeric(y_data, errors='coerce')
+        dlg = MPLPlotDialog(x, y, xlabel=xcol, ylabel=ycol, title="Detailed Plot", parent=self)
+        dlg.exec()
 
     def plot(self):
         x = self.xbox.currentText()
