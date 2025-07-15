@@ -73,6 +73,8 @@ class FileExplorerPage(QWidget):
         self.file_list = QListWidget()
         self.file_list.setSpacing(3)
         self.file_list.setVerticalScrollMode(QListWidget.ScrollPerPixel)
+        self.file_list.setSelectionMode(QListWidget.NoSelection)
+        self.file_list.setFocusPolicy(Qt.NoFocus)
         main_layout.addWidget(self.file_list, 1)
 
     def select_folder(self):
