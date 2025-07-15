@@ -2,4 +2,4 @@ electrochem-env/
 venv/
 .env/
 data/
-plot_state.json/
+plot_state.json
