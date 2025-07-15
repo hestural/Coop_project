@@ -11,6 +11,8 @@ from ui.pages.control_panel import ControlPanelPage
 from ui.pages.real_time_plot import RealTimePlotPage
 from ui.pages.settings import SettingsPage
 from ui.pages.fileexplorer import FileExplorerPage
+from ui.pages.multiplexer import SerialMonitorPage
+from ui.pages.runner import ProtocolRunnerPage
 
 class Sidebar(QFrame):
     def __init__(self):
@@ -40,10 +42,11 @@ class Sidebar(QFrame):
         self.layout.setContentsMargins(0, 20, 0, 20)
 
         self.buttons = []
-        self.labels = ["Dashboard", "Control Panel", "Real-Time Plot", "File Explorer", "Settings"]
+        self.labels = ["Dashboard", "Control Panel", "Multiplexer", "Real-Time Plot", "File Explorer", "Settings"]
         icon_paths = [
             "ui/pages/assets/dashboard.svg",
             "ui/pages/assets/panel.svg",
+            "ui/pages/assets/multiple.svg",
             "ui/pages/assets/plot.svg",
             "ui/pages/assets/files.svg",
             "ui/pages/assets/settings.svg"
@@ -152,7 +155,9 @@ class MainWindow(QMainWindow):
         self.datetime_label = QLabel()
         top_bar_layout.addWidget(self.datetime_label, alignment=Qt.AlignHCenter)
         top_bar_layout.addStretch()
-        
+        self.current_block_label = QLabel("Block: --")
+        top_bar_layout.addWidget(self.current_block_label, alignment=Qt.AlignHCenter)
+        top_bar_layout.addStretch()
         top_bar_layout.addWidget(self.min_btn)
         top_bar_layout.addWidget(self.max_btn)
         top_bar_layout.addWidget(self.close_btn)
@@ -183,7 +188,8 @@ class MainWindow(QMainWindow):
         # Stacked Pages
         self.stack = QStackedWidget()
         self.dashboard_page = DashboardPage()
-        self.control_panel_page = ControlPanelPage()
+        self.control_panel_page = ProtocolRunnerPage()
+        self.mutiplexer = SerialMonitorPage()
         self.real_time_plot_page = RealTimePlotPage()
         self.settings_page = SettingsPage()
         self.fileexploer_page = FileExplorerPage()
@@ -193,6 +199,7 @@ class MainWindow(QMainWindow):
         
         self.stack.addWidget(self.dashboard_page)
         self.stack.addWidget(self.control_panel_page)
+        self.stack.addWidget(self.mutiplexer)
         self.stack.addWidget(self.real_time_plot_page)
         self.stack.addWidget(self.fileexploer_page)
         self.stack.addWidget(self.settings_page)
