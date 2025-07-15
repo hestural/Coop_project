@@ -11,7 +11,7 @@ import pandas as pd
 import os
 
 class PlotCard(QFrame):
-    def __init__(self, file_path, remove_callback=None):
+    def __init__(self, file_path, remove_callback=None, x_init=None, y_init=None):
         super().__init__()
         self.file_path = file_path
         self.remove_callback = remove_callback

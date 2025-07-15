@@ -2,8 +2,11 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QScrollArea, QP
 from PySide6.QtCore import Qt
 from ui.pages.plot_card import PlotCard
 from Backend.Features.flowlayout import FlowLayout
+import json
+import os
 
 class RealTimePlotPage(QWidget):
+    STATE_FILE = "plot_state.json"
     def __init__(self):
         super().__init__()
         self.setStyleSheet("""
@@ -39,18 +42,47 @@ class RealTimePlotPage(QWidget):
         lay.addWidget(self.scroll, 1)
 
         self.cards = []
+        self.restore_plot_state()
 
-    def add_plot_card(self, file_path):
+    def add_plot_card(self, file_path, x=None, y=None):
         card = PlotCard(file_path, remove_callback=self.remove_card)
         self.cards_layout.addWidget(card)
         self.cards.append(card)
+        self.save_plot_state()
 
     def remove_card(self, card):
         self.cards_layout.removeWidget(card)
         card.setParent(None)
         self.cards.remove(card)
-
+        self.save_plot_state()
 
     def clear_all(self):
         for card in self.cards[:]:
             self.remove_card(card)
+
+    def save_plot_state(self):
+        """Saves info about all open plot cards to disk."""
+        state = []
+        for card in self.cards:
+            state.append({
+                "filepath": card.file_path,
+                "x": card.xbox.currentText() if hasattr(card, "xbox") else None,
+                "y": card.ybox.currentText() if hasattr(card, "ybox") else None,
+            })
+        try:
+            with open(self.STATE_FILE, "w", encoding="utf-8") as f:
+                json.dump(state, f, indent=2)
+        except Exception as e:
+            print("Error saving plot state:", e)
+
+    def restore_plot_state(self):
+        """Restores plot cards from last session."""
+        if not os.path.exists(self.STATE_FILE):
+            return
+        try:
+            with open(self.STATE_FILE, "r", encoding="utf-8") as f:
+                state = json.load(f)
+            for entry in state:
+                self.add_plot_card(entry["filepath"], x=entry.get("x"), y=entry.get("y"))
+        except Exception as e:
+            print("Error restoring plot state:", e)
