@@ -42,15 +42,24 @@ class Sidebar(QFrame):
         self.layout.setContentsMargins(0, 20, 0, 20)
 
         self.buttons = []
-        self.labels = ["Dashboard", "Control Panel", "Multiplexer", "Real-Time Plot", "File Explorer", "Settings"]
+        self.labels = ["Control Panel", "Multiplexer", "Real-Time Plot", "File Explorer", "Settings"]
+        # self.labels = ["Dashboard", "Control Panel", "Multiplexer", "Real-Time Plot", "File Explorer", "Settings"]
         icon_paths = [
-            "ui/pages/assets/dashboard.svg",
             "ui/pages/assets/panel.svg",
             "ui/pages/assets/multiple.svg",
             "ui/pages/assets/plot.svg",
             "ui/pages/assets/files.svg",
             "ui/pages/assets/settings.svg"
         ]
+        
+        # icon_paths = [
+        #     "ui/pages/assets/dashboard.svg",
+        #     "ui/pages/assets/panel.svg",
+        #     "ui/pages/assets/multiple.svg",
+        #     "ui/pages/assets/plot.svg",
+        #     "ui/pages/assets/files.svg",
+        #     "ui/pages/assets/settings.svg"
+        # ]
         for label, icon_path in zip(self.labels, icon_paths):
             btn = QPushButton(label)
             btn.setIcon(QIcon(icon_path))
@@ -187,7 +196,7 @@ class MainWindow(QMainWindow):
 
         # Stacked Pages
         self.stack = QStackedWidget()
-        self.dashboard_page = DashboardPage()
+        # self.dashboard_page = DashboardPage()
         self.control_panel_page = ProtocolRunnerPage()
         self.mutiplexer = SerialMonitorPage()
         self.real_time_plot_page = RealTimePlotPage()
@@ -197,13 +206,14 @@ class MainWindow(QMainWindow):
         # Testing the connect
         self.fileexploer_page.plot_requested.connect(self.real_time_plot_page.add_plot_card)
         
-        self.stack.addWidget(self.dashboard_page)
+        # self.stack.addWidget(self.dashboard_page)
         self.stack.addWidget(self.control_panel_page)
         self.stack.addWidget(self.mutiplexer)
         self.stack.addWidget(self.real_time_plot_page)
         self.stack.addWidget(self.fileexploer_page)
         self.stack.addWidget(self.settings_page)
-        self.stack.setCurrentWidget(self.dashboard_page)
+        # self.stack.setCurrentWidget(self.dashboard_page)
+        self.stack.setCurrentWidget(self.control_panel_page)
         self.content_layout.addWidget(self.stack, 1)
 
         # Make it possible to switch between pages

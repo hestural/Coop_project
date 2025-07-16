@@ -102,7 +102,7 @@ class SerialMonitorPage(QWidget):
 
         # Title
         title = QLabel("Serial Block Controller")
-        title.setStyleSheet("font-size: 21px; color: #FFB14C; font-weight: bold;")
+        title.setStyleSheet("font-size: 21px; color: #FFB14C; font-weight: bold; background-color: transparent")
         layout.addWidget(title, alignment=Qt.AlignLeft)
 
         # COM port row
@@ -198,9 +198,9 @@ class SerialMonitorPage(QWidget):
         ###############################################################
         # This is not working for now as I don't know the return value#
         ###############################################################
-        if data.startswith("Block "):
+        if data.startswith("Received "):
             try:
-                block_num = int(data.split()[1])
+                block_num = int(data.split()[2])
                 self.current_block_label.setText(f"Block: {block_num}")
             except Exception:
                 pass
