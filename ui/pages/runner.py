@@ -263,6 +263,9 @@ class ProtocolRunnerPage(QWidget):
                 font-size: 14px;
                 padding: 10px;
             }
+            QLabel {
+                background-color: transparent;
+            }
         """)
 
     def init_ui(self):

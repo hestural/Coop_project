@@ -93,6 +93,9 @@ class SerialMonitorPage(QWidget):
                 font-size: 14px;
                 padding: 8px;
             }
+            QLabel {
+                background-color: transparent;
+            }
         """)
 
     def init_ui(self):
