@@ -121,7 +121,7 @@ class ProtocolWorker(QThread):
                     current_cmd = cmd
                     self.log.emit(f"📡 Send '{cmd}' to serial")
                     ser.write(str(cmd).encode())
-                    time.sleep(self.delay_scan)
+                    time.sleep(self.delay_scan + 1)
 
                     try:
                         await run_one_synchronized_measurement(managers, method)
@@ -309,6 +309,15 @@ class ProtocolRunnerPage(QWidget):
         self.delay_scans_spin.valueChanged.connect(self.update_estimate)
         self.method_line.textChanged.connect(self.update_estimate)
 
+    def detect_device_name(self, port_info):
+        manu = (port_info.manufacturer or "").lower()
+        if "wch" in manu:
+            return "Arduino Nano"
+        elif "ftdi" in manu:
+            return "PalmSens EmStat Pico"
+        else:
+            return port_info.description or "Unknown Device"
+
     def update_estimate(self):
         import math
         from pspython import pspymethods, pspyfiles
@@ -335,7 +344,8 @@ class ProtocolRunnerPage(QWidget):
         self.port_combo.clear()
         ports = list(serial.tools.list_ports.comports())
         for port in ports:
-            self.port_combo.addItem(port.device, port.device)
+            label = f"{port.device} - {self.detect_device_name(port)}"
+            self.port_combo.addItem(label, port.device)
         if self.port_combo.count() == 0:
             self.port_combo.addItem("(No COM port found)", "")
 
