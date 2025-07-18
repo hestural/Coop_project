@@ -5,6 +5,8 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QIcon, QFont
 from PySide6.QtCore import Qt, QTimer, QDateTime, QPropertyAnimation, QSize, QPoint, Signal
 import qtawesome as qta
+import sys, os
+
 
 from ui.pages.dashboard import DashboardPage
 from ui.pages.control_panel import ControlPanelPage
@@ -45,11 +47,11 @@ class Sidebar(QFrame):
         self.labels = ["Control Panel", "Multiplexer", "Real-Time Plot", "File Explorer", "Settings"]
         # self.labels = ["Dashboard", "Control Panel", "Multiplexer", "Real-Time Plot", "File Explorer", "Settings"]
         icon_paths = [
-            "ui/pages/assets/panel.svg",
-            "ui/pages/assets/multiple.svg",
-            "ui/pages/assets/plot.svg",
-            "ui/pages/assets/files.svg",
-            "ui/pages/assets/settings.svg"
+            self.resource_path("ui/pages/assets/panel.svg"),
+            self.resource_path("ui/pages/assets/multiple.svg"),
+            self.resource_path("ui/pages/assets/plot.svg"),
+            self.resource_path("ui/pages/assets/files.svg"),
+            self.resource_path("ui/pages/assets/settings.svg")
         ]
         
         # icon_paths = [
@@ -71,6 +73,13 @@ class Sidebar(QFrame):
 
         self.layout.addStretch()
 
+    def resource_path(self, relative_path):
+        """兼容 PyInstaller 打包后的资源路径"""
+        if hasattr(sys, '_MEIPASS'):
+            return os.path.join(sys._MEIPASS, relative_path)
+        return os.path.join(os.path.abspath("."), relative_path)
+
+    
     def set_collapsed(self, collapsed):
         if collapsed:
             for btn in self.buttons:
@@ -217,17 +226,21 @@ class MainWindow(QMainWindow):
         self.content_layout.addWidget(self.stack, 1)
 
         # Make it possible to switch between pages
+        # for idx, btn in enumerate(self.sidebar.buttons):
+        #     btn.clicked.connect(lambda checked, i=idx: self.stack.setCurrentIndex(i))
         for idx, btn in enumerate(self.sidebar.buttons):
-            btn.clicked.connect(lambda checked, i=idx: self.stack.setCurrentIndex(i))
-        
+            btn.clicked.connect(self.make_page_switcher(idx, self.stack))
         # window control buttons
         self.close_btn.clicked.connect(self.close)
         self.min_btn.clicked.connect(self.showMinimized)
-        self.max_btn.clicked.connect(lambda: self.showMaximized() if not self.isMaximized() else self.showNormal())
+        self.max_btn.clicked.connect(lambda _: self.showMaximized() if not self.isMaximized() else self.showNormal())
         
         # Add the content widget to the main layout (after TopBar)
         self.main_layout.addWidget(self.content_widget)
 
+    def make_page_switcher(self, index, stack):
+        return lambda checked=False: stack.setCurrentIndex(index)
+    
     def update_time(self):
         now = QDateTime.currentDateTime()
         self.datetime_label.setText(now.toString("hh:mm • MMM d"))

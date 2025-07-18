@@ -4,7 +4,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QIcon, QFont
 from PySide6.QtCore import Qt, QSize, Signal
-import os
+import sys, os
 
 class FileExplorerPage(QWidget):
     plot_requested = Signal(str)
@@ -57,7 +57,7 @@ class FileExplorerPage(QWidget):
         toolbar.setMovable(False)
         toolbar.setFloatable(False)
         toolbar.setIconSize(QSize(18, 18))
-        folder_btn = QPushButton(QIcon("ui/pages/assets/files.svg"), "")
+        folder_btn = QPushButton(QIcon(self.resource_path("ui/pages/assets/files.svg")), "")
         folder_btn.setToolTip("Select folder")
         folder_btn.clicked.connect(self.select_folder)
         self.folder_label = QLabel(self.data_folder)
@@ -77,6 +77,12 @@ class FileExplorerPage(QWidget):
         self.file_list.setFocusPolicy(Qt.NoFocus)
         main_layout.addWidget(self.file_list, 1)
 
+    def resource_path(self, relative_path):
+        """兼容 PyInstaller 打包后的资源路径"""
+        if hasattr(sys, '_MEIPASS'):
+            return os.path.join(sys._MEIPASS, relative_path)
+        return os.path.join(os.path.abspath("."), relative_path)
+    
     def select_folder(self):
         folder = QFileDialog.getExistingDirectory(self, "Select data folder", self.data_folder)
         if folder:
@@ -162,25 +168,25 @@ class FileItemWidget(QFrame):
         lay.addWidget(name_lbl, 1)
 
         # buttons
-        btn_plot = QPushButton(QIcon("ui/pages/assets/plot.svg"), "")
+        btn_plot = QPushButton(QIcon(self.resource_path("ui/pages/assets/plot.svg")), "")
         btn_plot.setToolTip("Plot this file")
         btn_plot.setIconSize(QSize(18, 18))
-        btn_plot.clicked.connect(lambda: plot_callback(filepath))
+        btn_plot.clicked.connect(lambda _: plot_callback(filepath))
 
-        btn_open = QPushButton(QIcon("ui/pages/assets/open.svg"), "")
+        btn_open = QPushButton(QIcon(self.resource_path("ui/pages/assets/open.svg")), "")
         btn_open.setToolTip("Open in Excel/Default")
         btn_open.setIconSize(QSize(18, 18))
-        btn_open.clicked.connect(lambda: open_callback(filepath))
+        btn_open.clicked.connect(lambda _: open_callback(filepath))
 
-        btn_ai = QPushButton(QIcon("ui/pages/assets/ai.svg"), "")
+        btn_ai = QPushButton(QIcon(self.resource_path("ui/pages/assets/ai.svg")), "")
         btn_ai.setToolTip("Send to AI area")
         btn_ai.setIconSize(QSize(18, 18))
-        btn_ai.clicked.connect(lambda: ai_callback(filepath))
+        btn_ai.clicked.connect(lambda _: ai_callback(filepath))
 
-        btn_del = QPushButton(QIcon("ui/pages/assets/delete.svg"), "")
+        btn_del = QPushButton(QIcon(self.resource_path("ui/pages/assets/delete.svg")), "")
         btn_del.setToolTip("Delete file")
         btn_del.setIconSize(QSize(18, 18))
-        btn_del.clicked.connect(lambda: delete_callback(filepath))
+        btn_del.clicked.connect(lambda _: delete_callback(filepath))
 
         for b in [btn_plot, btn_open, btn_ai, btn_del]:
             b.setFixedWidth(24)
@@ -188,6 +194,12 @@ class FileItemWidget(QFrame):
 
         lay.addStretch()
 
+    def resource_path(self, relative_path):
+        """兼容 PyInstaller 打包后的资源路径"""
+        if hasattr(sys, '_MEIPASS'):
+            return os.path.join(sys._MEIPASS, relative_path)
+        return os.path.join(os.path.abspath("."), relative_path)
+    
     # hover effect
     def enterEvent(self, event):
         self._hover = True

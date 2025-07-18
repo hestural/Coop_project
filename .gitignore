@@ -3,3 +3,4 @@ venv/
 .env/
 data/
 plot_state.json
+electrochem39-env/

@@ -11,6 +11,7 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from io import BytesIO
 from ui.pages.mplplot import MPLPlotDialog
 import qtawesome as qta
+import sys, os
 
 class PlotCard(QFrame):
     def __init__(self, file_path, remove_callback=None, x_init=None, y_init=None):
@@ -116,11 +117,11 @@ class PlotCard(QFrame):
 
         # Export/Stats buttons
         action_bar = QHBoxLayout()
-        export_btn = QPushButton(QIcon("ui/pages/assets/export.svg"), "")
+        export_btn = QPushButton(QIcon(self.resource_path("ui/pages/assets/export.svg")), "")
         export_btn.setToolTip("Export plot")
         export_btn.setFixedSize(26, 26)
         export_btn.clicked.connect(self.export_plot)
-        stats_btn = QPushButton(QIcon("ui/pages/assets/stats.svg"), "")
+        stats_btn = QPushButton(QIcon(self.resource_path("ui/pages/assets/stats.svg")), "")
         stats_btn.setToolTip("Show basic stats")
         stats_btn.setFixedSize(26, 26)
         stats_btn.clicked.connect(self.show_stats)
@@ -131,6 +132,12 @@ class PlotCard(QFrame):
 
         # Initial plot
         self.plot()
+        
+    def resource_path(self, relative_path):
+        """兼容 PyInstaller 打包后的资源路径"""
+        if hasattr(sys, '_MEIPASS'):
+            return os.path.join(sys._MEIPASS, relative_path)
+        return os.path.join(os.path.abspath("."), relative_path)
 
     def remove_self(self):
         if self.remove_callback:
