@@ -2,12 +2,9 @@ import sys
 import serial.tools.list_ports
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QComboBox, QLineEdit, QPushButton,
-    QLabel, QSpinBox, QTextEdit, QFileDialog, QApplication, QMessageBox, QCheckBox
+    QLabel, QSpinBox, QTextEdit, QFileDialog, QApplication, QMessageBox
 )
-from pspython import pspymethods, pspyfiles
-import math
 from PySide6.QtCore import Qt, QThread, Signal
-import time
 import os
 
 class ProtocolWorker(QThread):
@@ -15,12 +12,11 @@ class ProtocolWorker(QThread):
     progress = Signal(str)
     finished = Signal(bool)
 
-    def __init__(self, port, method_path, repeat, delay_round, delay_scan, hw_sync=True):
+    def __init__(self, port, method_path, repeat, delay_round, delay_scan):
         super().__init__()
         self.port = port
         self.method_path = method_path
         self.repeat = repeat
-        self.hw_sync = hw_sync
         self.delay_round = delay_round
         self.delay_scan = delay_scan
         self._running = True
@@ -44,15 +40,6 @@ class ProtocolWorker(QThread):
                     csv.writer(f).writerow(header)
                 return f, csv.writer(f)
 
-            def detect_device_name(port_info):
-                manu = (port_info.manufacturer or "").lower()
-                if "wch" in manu:
-                    return "Arduino Nano"
-                elif "ftdi" in manu:
-                    return "PalmSens EmStat Pico"
-                else:
-                    return port_info.description or "Unknown Device"
-
             async def setup_instruments(cb_factory):
                 instruments = await pspyinstruments.discover_instruments_async()
                 self.log.emit(f"🔍 Found {len(instruments)} instrument(s).")
@@ -71,14 +58,12 @@ class ProtocolWorker(QThread):
             async def run_one_synchronized_measurement(managers, method):
                 main_id = 1
                 followers = [m for cid, m in managers.items() if cid != main_id]
-
                 init_tasks, meas_tasks = [], []
                 for m in followers:
                     init_t, res_t = m.initiate_hardware_sync_follower_channel(method)
                     init_tasks.append(init_t)
                     meas_tasks.append(res_t)
-
-                await asyncio.gather(*init_tasks)  # followers ready
+                await asyncio.gather(*init_tasks)
                 meas_tasks.append(managers[main_id].measure(method))
                 return await asyncio.gather(*meas_tasks)
 
@@ -89,7 +74,7 @@ class ProtocolWorker(QThread):
             out_dir = os.path.join(os.path.dirname(self.method_path), "round_files")
             base_dir = ensure_dir(out_dir)
             method = pspyfiles.load_method_file(self.method_path)
-            method.use_hardware_sync = self.hw_sync
+            method.use_hardware_sync = True
 
             file_cache = {}
             current_round, current_cmd = 0, 0
@@ -144,7 +129,6 @@ class ProtocolWorker(QThread):
                     except Exception as e:
                         self.log.emit(f"❌ Measurement error: {e}")
 
-                # Write all files for this round
                 for channel, cmd_dict in buffer.pop(current_round, {}).items():
                     rows = {}
                     for cmd_id, points in cmd_dict.items():
@@ -204,6 +188,7 @@ class ProtocolRunnerPage(QWidget):
             QLabel {
                 color: #bbc;
                 font-size: 15px;
+                background-color: transparent;
             }
             QComboBox {
                 background: #292942;
@@ -263,9 +248,6 @@ class ProtocolRunnerPage(QWidget):
                 font-size: 14px;
                 padding: 10px;
             }
-            QLabel {
-                background-color: transparent;
-            }
         """)
 
     def init_ui(self):
@@ -303,9 +285,6 @@ class ProtocolRunnerPage(QWidget):
         params_row.addWidget(QLabel("Repeats:")); params_row.addWidget(self.repeat_spin)
         params_row.addWidget(QLabel("Delay Round (s):")); params_row.addWidget(self.delay_rounds_spin)
         params_row.addWidget(QLabel("Delay Scan (s):")); params_row.addWidget(self.delay_scans_spin)
-        self.hw_sync_checkbox = QCheckBox("Hardware Synchronization")
-        self.hw_sync_checkbox.setChecked(True)
-        params_row.addWidget(self.hw_sync_checkbox)        
         layout.addLayout(params_row)
 
         # Start button and progress
@@ -325,14 +304,14 @@ class ProtocolRunnerPage(QWidget):
         
         self.estimate_label = QLabel("预计总时长: --")
         layout.addWidget(self.estimate_label)
-        
         self.repeat_spin.valueChanged.connect(self.update_estimate)
         self.delay_rounds_spin.valueChanged.connect(self.update_estimate)
         self.delay_scans_spin.valueChanged.connect(self.update_estimate)
         self.method_line.textChanged.connect(self.update_estimate)
 
-
     def update_estimate(self):
+        import math
+        from pspython import pspymethods, pspyfiles
         path = self.method_line.text().strip()
         try:
             repeat = self.repeat_spin.value()
@@ -352,25 +331,13 @@ class ProtocolRunnerPage(QWidget):
         except Exception as e:
             self.estimate_label.setText("预计总时长: 计算失败")
 
-    
-    def detect_device_name(self, port_info):
-        manu = (port_info.manufacturer or "").lower()
-        if "wch" in manu:
-            return "Arduino Nano"
-        elif "ftdi" in manu:
-            return "PalmSens EmStat Pico"
-        else:
-            return port_info.description or "Unknown Device"
-
     def refresh_ports(self):
         self.port_combo.clear()
         ports = list(serial.tools.list_ports.comports())
         for port in ports:
-            label = f"{port.device} - {self.detect_device_name(port)}"
-            self.port_combo.addItem(label, port.device)
+            self.port_combo.addItem(port.device, port.device)
         if self.port_combo.count() == 0:
             self.port_combo.addItem("(No COM port found)", "")
-
 
     def select_method_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "Select Method File", "", "Method files (*.psmethod)")
@@ -383,7 +350,6 @@ class ProtocolRunnerPage(QWidget):
         repeat = self.repeat_spin.value()
         dround = self.delay_rounds_spin.value()
         dscan = self.delay_scans_spin.value()
-        hw_sync = self.hw_sync_checkbox.isChecked()
         if not port:
             QMessageBox.warning(self, "Error", "No COM port selected.")
             return
@@ -393,7 +359,7 @@ class ProtocolRunnerPage(QWidget):
         self.log_box.clear()
         self.progress_label.setText("Status: Running…")
         self.start_btn.setEnabled(False)
-        self.worker = ProtocolWorker(port, method, repeat, dround, dscan, hw_sync=hw_sync)
+        self.worker = ProtocolWorker(port, method, repeat, dround, dscan)
         self.worker.log.connect(self.log_box.append)
         self.worker.progress.connect(self.progress_label.setText)
         self.worker.finished.connect(self.protocol_done)
