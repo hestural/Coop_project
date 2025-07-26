@@ -5,7 +5,8 @@ from PySide6.QtWidgets import (
     QLabel, QSpinBox, QTextEdit, QFileDialog, QApplication, QMessageBox
 )
 from PySide6.QtCore import Qt, QThread, Signal
-import os
+import os, math, serial, os, csv, time, asyncio
+from pspython import pspymethods, pspyfiles, pspyinstruments
 
 class ProtocolWorker(QThread):
     log = Signal(str)
@@ -25,9 +26,6 @@ class ProtocolWorker(QThread):
         self._running = False
 
     def run(self):
-        import serial, os, csv, time, asyncio
-        from pspython import pspyinstruments, pspymethods, pspyfiles
-
         async def async_protocol():
             def ensure_dir(path):
                 if not os.path.exists(path):
@@ -68,7 +66,17 @@ class ProtocolWorker(QThread):
                 return await asyncio.gather(*meas_tasks)
 
             buffer = {}
-            ser = serial.Serial(self.port, 9600, timeout=1)
+            self.log.emit(f"📦 Attempting to open serial port: {self.port}")
+            try:
+                ser = serial.Serial(self.port, 9600, timeout=1)
+                self.log.emit("✅ Serial port opened successfully.")
+            except Exception as e:
+                self.log.emit(f"❌ Failed to open serial port: {e}")
+                # Test Purpose code
+                    # print("serial module file:", serial.__file__)
+                    # print("serial module contents:", dir(serial))
+                    # print("serial.Serial exists:", hasattr(serial, "Serial"))
+                raise
             time.sleep(2)
 
             out_dir = os.path.join(os.path.dirname(self.method_path), "round_files")
@@ -319,8 +327,6 @@ class ProtocolRunnerPage(QWidget):
             return port_info.description or "Unknown Device"
 
     def update_estimate(self):
-        import math
-        from pspython import pspymethods, pspyfiles
         path = self.method_line.text().strip()
         try:
             repeat = self.repeat_spin.value()
