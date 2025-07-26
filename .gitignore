@@ -7,3 +7,5 @@ electrochem39-env/
 dist/
 build/
 test.py
+ui/pages/__pycache__/
+*.py[cod]
