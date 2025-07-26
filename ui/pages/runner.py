@@ -13,10 +13,10 @@ class ProtocolWorker(QThread):
     progress = Signal(str)
     finished = Signal(bool)
 
-    def __init__(self, port, method_path, repeat, delay_round, delay_scan):
+    def __init__(self, port, method_paths, repeat, delay_round, delay_scan):
         super().__init__()
         self.port = port
-        self.method_path = method_path
+        self.method_paths = method_paths
         self.repeat = repeat
         self.delay_round = delay_round
         self.delay_scan = delay_scan
@@ -78,11 +78,12 @@ class ProtocolWorker(QThread):
                     # print("serial.Serial exists:", hasattr(serial, "Serial"))
                 raise
             time.sleep(2)
-
-            out_dir = os.path.join(os.path.dirname(self.method_path), "round_files")
-            base_dir = ensure_dir(out_dir)
-            method = pspyfiles.load_method_file(self.method_path)
-            method.use_hardware_sync = True
+            
+            for method_path in self.method_paths:
+                out_dir = os.path.join(os.path.dirname(method_path), "round_files")
+                base_dir = ensure_dir(out_dir)
+                method = pspyfiles.load_method_file(method_path)
+                method.use_hardware_sync = True
 
             file_cache = {}
             current_round, current_cmd = 0, 0
@@ -186,6 +187,7 @@ class ProtocolRunnerPage(QWidget):
         self.init_ui()
         self.refresh_ports()
         self.worker = None
+        self.method_paths = []
         self.setStyleSheet("""
             QWidget {
                 background: #181828;
@@ -276,8 +278,8 @@ class ProtocolRunnerPage(QWidget):
 
         # Method file
         method_row = QHBoxLayout()
-        self.method_line = QLineEdit()
-        self.method_line.setPlaceholderText("Select .psmethod file...")
+        self.method_line = QLabel("No method files selected.")
+        self.method_line.setWordWrap(True)
         browse_btn = QPushButton("Browse…")
         browse_btn.clicked.connect(self.select_method_file)
         method_row.addWidget(QLabel("psmethod:"))
@@ -315,7 +317,7 @@ class ProtocolRunnerPage(QWidget):
         self.repeat_spin.valueChanged.connect(self.update_estimate)
         self.delay_rounds_spin.valueChanged.connect(self.update_estimate)
         self.delay_scans_spin.valueChanged.connect(self.update_estimate)
-        self.method_line.textChanged.connect(self.update_estimate)
+        # self.method_line.textChanged.connect(self.update_estimate)
 
     def detect_device_name(self, port_info):
         manu = (port_info.manufacturer or "").lower()
@@ -327,22 +329,26 @@ class ProtocolRunnerPage(QWidget):
             return port_info.description or "Unknown Device"
 
     def update_estimate(self):
-        path = self.method_line.text().strip()
+        # path = self.method_line.text().strip()
         try:
             repeat = self.repeat_spin.value()
             dround = self.delay_rounds_spin.value()
             dscan = self.delay_scans_spin.value()
-            if os.path.isfile(path):
-                method = pspyfiles.load_method_file(path)
-                est = math.ceil(pspymethods.get_method_estimated_duration(method))
-                totaltimeins = ((3 * dscan) + (4 * est) + (repeat * dround))
-                totaltimeinm = round(totaltimeins / 60, 2)
-                totaltimeinh = round(totaltimeins / 3600, 3)
-                self.estimate_label.setText(
-                    f"预计总时长: {totaltimeins}s / {totaltimeinm}min / {totaltimeinh}h"
-                )
-            else:
-                self.estimate_label.setText("预计总时长: --")
+            total_time = 0
+            for path in self.method_paths:
+                if os.path.isfile(path):
+                    method = pspyfiles.load_method_file(path)
+                    est = math.ceil(pspymethods.get_method_estimated_duration(method))
+                    total_time += est
+                    
+                    totaltimeins = ((3 * dscan) + (4 * est) + (repeat * dround))
+                    totaltimeinm = round(totaltimeins / 60, 2)
+                    totaltimeinh = round(totaltimeins / 3600, 3)
+                    self.estimate_label.setText(
+                        f"预计总时长: {totaltimeins}s / {totaltimeinm}min / {totaltimeinh}h"
+                    )
+                else:
+                    self.estimate_label.setText("预计总时长: --")
         except Exception as e:
             self.estimate_label.setText("预计总时长: 计算失败")
 
@@ -356,13 +362,20 @@ class ProtocolRunnerPage(QWidget):
             self.port_combo.addItem("(No COM port found)", "")
 
     def select_method_file(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Select Method File", "", "Method files (*.psmethod)")
-        if path:
-            self.method_line.setText(path)
+        paths, _ = QFileDialog.getOpenFileName(self, "Select Method File(s)", "", "Method files (*.psmethod)")
+        if paths:
+            if (paths not in self.method_paths):
+                self.method_paths.insert(-1, paths)
+            display_names = [os.path.basename(str(p)) for p in self.method_paths]
+            self.method_line.setText(" | ".join(display_names))
+            self.update_estimate()
 
     def start_protocol(self):
         port = self.port_combo.currentData()
-        method = self.method_line.text().strip()
+        method = self.method_paths
+        if not method:
+            QMessageBox.warning(self, "Warning", "No method files selected.")
+            return
         repeat = self.repeat_spin.value()
         dround = self.delay_rounds_spin.value()
         dscan = self.delay_scans_spin.value()
@@ -370,7 +383,7 @@ class ProtocolRunnerPage(QWidget):
             QMessageBox.warning(self, "Error", "No COM port selected.")
             return
         if not os.path.isfile(method):
-            QMessageBox.warning(self, "Error", "No method file selected.")
+            QMessageBox.warning(self, "Error", "No right method file selected.")
             return
         self.log_box.clear()
         self.progress_label.setText("Status: Running…")
