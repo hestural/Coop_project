@@ -6,3 +6,4 @@ plot_state.json
 electrochem39-env/
 dist/
 build/
+test.py
