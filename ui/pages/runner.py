@@ -13,7 +13,7 @@ class ProtocolWorker(QThread):
     progress = Signal(str)
     finished = Signal(bool)
 
-    def __init__(self, port, method_path, repeat, delay_round, delay_scan):
+    def __init__(self, port, method_path, repeat, delay_round, delay_scan, use_hardsync):
         super().__init__()
         self.port = port
         self.method_path = method_path
@@ -21,6 +21,7 @@ class ProtocolWorker(QThread):
         self.delay_round = delay_round
         self.delay_scan = delay_scan
         self._running = True
+        self.use_hardsync = use_hardsync
 
     def stop(self):
         self._running = False
@@ -79,6 +80,7 @@ class ProtocolWorker(QThread):
             base_dir = ensure_dir(out_dir)
             method = pspyfiles.load_method_file(self.method_path)
             method.use_hardware_sync = self.use_hardsync
+            # method.use_hardware_sync = True
             method_name = os.path.splitext(os.path.basename(self.method_path))[0]
 
             file_cache = {}
@@ -393,11 +395,12 @@ class ProtocolRunnerPage(QWidget):
         repeat = self.repeat_spin.value()
         dround = self.delay_rounds_spin.value()
         dscan = self.delay_scans_spin.value()
+        hsync = self.hardsync_check.isChecked()
         method_path = self.method_paths[self.current_method_index]
         self.current_method_index += 1
         self.log_box.append(f"\n=== Running: {os.path.basename(method_path)} ===")
 
-        self.worker = ProtocolWorker(port, method_path, repeat, dround, dscan)
+        self.worker = ProtocolWorker(port, method_path, repeat, dround, dscan, hsync)
         self.worker.log.connect(self.log_box.append)
         self.worker.progress.connect(self.progress_label.setText)
         self.worker.finished.connect(lambda ok: self.run_next_method())
@@ -419,11 +422,12 @@ class ProtocolRunnerPage(QWidget):
         port = self.port_combo.currentData()
         dround = self.delay_rounds_spin.value()
         dscan = self.delay_scans_spin.value()
+        hsync = self.hardsync_check.isChecked()
         repeat = 1  # we manually handle repeats round-by-round
 
         self.log_box.append(f"\n▶ Round {self.current_round}/{self.total_rounds} — Running: {os.path.basename(method_path)}")
 
-        self.worker = ProtocolWorker(port, method_path, repeat, dround, dscan)
+        self.worker = ProtocolWorker(port, method_path, repeat, dround, dscan, hsync)
         self.worker.log.connect(self.log_box.append)
         self.worker.progress.connect(self.progress_label.setText)
         self.worker.finished.connect(lambda ok: self.run_next_method_in_round())
