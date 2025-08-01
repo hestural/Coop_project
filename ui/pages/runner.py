@@ -2,7 +2,7 @@ import sys
 import serial.tools.list_ports
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QComboBox, QLineEdit, QPushButton,
-    QLabel, QSpinBox, QTextEdit, QFileDialog, QApplication, QMessageBox
+    QLabel, QSpinBox, QTextEdit, QFileDialog, QApplication, QMessageBox, QCheckBox
 )
 from PySide6.QtCore import Qt, QThread, Signal
 import os, math, serial, os, csv, time, asyncio
@@ -78,7 +78,7 @@ class ProtocolWorker(QThread):
             out_dir = os.path.join(os.path.dirname(self.method_path), "round_files")
             base_dir = ensure_dir(out_dir)
             method = pspyfiles.load_method_file(self.method_path)
-            method.use_hardware_sync = True
+            method.use_hardware_sync = self.use_hardsync
             method_name = os.path.splitext(os.path.basename(self.method_path))[0]
 
             file_cache = {}
@@ -220,6 +220,9 @@ class ProtocolRunnerPage(QWidget):
                 padding: 6px 12px;
                 font-size: 14px;
             }
+            QCheckBox {
+                background-color: transparent;
+            }
             QSpinBox {
                 background: #232338;
                 color: #eee;
@@ -285,9 +288,12 @@ class ProtocolRunnerPage(QWidget):
         self.repeat_spin = QSpinBox(); self.repeat_spin.setRange(1, 9999)
         self.delay_rounds_spin = QSpinBox(); self.delay_rounds_spin.setRange(0, 9999)
         self.delay_scans_spin = QSpinBox(); self.delay_scans_spin.setRange(0, 9999)
+        self.hardsync_check = QCheckBox()
+        self.hardsync_check.setChecked(True)
         params_row.addWidget(QLabel("Repeats:")); params_row.addWidget(self.repeat_spin)
         params_row.addWidget(QLabel("Delay Round (s):")); params_row.addWidget(self.delay_rounds_spin)
         params_row.addWidget(QLabel("Delay Scan (s):")); params_row.addWidget(self.delay_scans_spin)
+        params_row.addWidget(QLabel("Hardware Sync: ")); params_row.addWidget(self.hardsync_check)
         layout.addLayout(params_row)
 
         row2 = QHBoxLayout()
@@ -303,7 +309,7 @@ class ProtocolRunnerPage(QWidget):
         self.log_box.setMinimumHeight(120)
         layout.addWidget(self.log_box, 2)
 
-        self.estimate_label = QLabel("预计总时长: --")
+        self.estimate_label = QLabel("Estimated Time: --")
         layout.addWidget(self.estimate_label)
         self.repeat_spin.valueChanged.connect(self.update_estimate)
         self.delay_rounds_spin.valueChanged.connect(self.update_estimate)
@@ -333,10 +339,10 @@ class ProtocolRunnerPage(QWidget):
             totaltimeinm = round(totaltimeins / 60, 2)
             totaltimeinh = round(totaltimeins / 3600, 3)
             self.estimate_label.setText(
-                f"预计总时长: {totaltimeins}s / {totaltimeinm}min / {totaltimeinh}h"
+                f"Estimated Time: {totaltimeins}s / {totaltimeinm}min / {totaltimeinh}h"
             )
         except Exception:
-            self.estimate_label.setText("预计总时长: 计算失败")
+            self.estimate_label.setText("Estimated Time: Failed")
 
     def refresh_ports(self):
         self.port_combo.clear()
@@ -357,7 +363,6 @@ class ProtocolRunnerPage(QWidget):
             self.update_estimate()
 
     def start_protocol(self):
-        self.current_method_index = 0
         if not self.method_paths:
             QMessageBox.warning(self, "Warning", "No method files selected.")
             return
@@ -365,11 +370,19 @@ class ProtocolRunnerPage(QWidget):
         if not port:
             QMessageBox.warning(self, "Error", "No COM port selected.")
             return
+
         self.log_box.clear()
         self.progress_label.setText("Status: Running…")
         self.start_btn.setEnabled(False)
-        self.run_next_method()
 
+        # Setup round and method tracking
+        self.total_rounds = self.repeat_spin.value()
+        self.current_round = 1
+        self.current_method_index = 0
+
+        self.run_next_method_in_round()
+
+    # This method is replaced by run_next_method_in_round
     def run_next_method(self):
         if self.current_method_index >= len(self.method_paths):
             self.progress_label.setText("Status: All Done!")
@@ -389,6 +402,33 @@ class ProtocolRunnerPage(QWidget):
         self.worker.progress.connect(self.progress_label.setText)
         self.worker.finished.connect(lambda ok: self.run_next_method())
         self.worker.start()
+        
+    def run_next_method_in_round(self):
+        if self.current_method_index >= len(self.method_paths):
+            self.current_method_index = 0
+            self.current_round += 1
+
+            if self.current_round > self.total_rounds:
+                self.progress_label.setText("Status: All Done!")
+                self.start_btn.setEnabled(True)
+                return
+
+        method_path = self.method_paths[self.current_method_index]
+        self.current_method_index += 1
+
+        port = self.port_combo.currentData()
+        dround = self.delay_rounds_spin.value()
+        dscan = self.delay_scans_spin.value()
+        repeat = 1  # we manually handle repeats round-by-round
+
+        self.log_box.append(f"\n▶ Round {self.current_round}/{self.total_rounds} — Running: {os.path.basename(method_path)}")
+
+        self.worker = ProtocolWorker(port, method_path, repeat, dround, dscan)
+        self.worker.log.connect(self.log_box.append)
+        self.worker.progress.connect(self.progress_label.setText)
+        self.worker.finished.connect(lambda ok: self.run_next_method_in_round())
+        self.worker.start()
+
 
     def protocol_done(self, ok):
         self.progress_label.setText("Status: Done!" if ok else "Status: Cancelled/Error")
