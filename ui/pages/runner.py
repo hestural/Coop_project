@@ -13,10 +13,10 @@ class ProtocolWorker(QThread):
     progress = Signal(str)
     finished = Signal(bool)
 
-    def __init__(self, port, method_paths, repeat, delay_round, delay_scan):
+    def __init__(self, port, method_path, repeat, delay_round, delay_scan):
         super().__init__()
         self.port = port
-        self.method_paths = method_paths
+        self.method_path = method_path
         self.repeat = repeat
         self.delay_round = delay_round
         self.delay_scan = delay_scan
@@ -72,18 +72,14 @@ class ProtocolWorker(QThread):
                 self.log.emit("✅ Serial port opened successfully.")
             except Exception as e:
                 self.log.emit(f"❌ Failed to open serial port: {e}")
-                # Test Purpose code
-                    # print("serial module file:", serial.__file__)
-                    # print("serial module contents:", dir(serial))
-                    # print("serial.Serial exists:", hasattr(serial, "Serial"))
                 raise
             time.sleep(2)
-            
-            for method_path in self.method_paths:
-                out_dir = os.path.join(os.path.dirname(method_path), "round_files")
-                base_dir = ensure_dir(out_dir)
-                method = pspyfiles.load_method_file(method_path)
-                method.use_hardware_sync = True
+
+            out_dir = os.path.join(os.path.dirname(self.method_path), "round_files")
+            base_dir = ensure_dir(out_dir)
+            method = pspyfiles.load_method_file(self.method_path)
+            method.use_hardware_sync = True
+            method_name = os.path.splitext(os.path.basename(self.method_path))[0]
 
             file_cache = {}
             current_round, current_cmd = 0, 0
@@ -91,7 +87,7 @@ class ProtocolWorker(QThread):
             def writer_for(channel):
                 key = (current_round, channel)
                 if key not in file_cache:
-                    fname = os.path.join(base_dir, f"round{current_round}_chan{channel}.csv")
+                    fname = os.path.join(base_dir, f"{method_name}_round{current_round}_chan{channel}.csv")
                     f, w = open_writer(fname, header=["command", "point_index", "x", "y"])
                     file_cache[key] = (f, w)
                 return file_cache[key][1]
@@ -155,13 +151,13 @@ class ProtocolWorker(QThread):
                         for col in ordered_cols:
                             row.setdefault(col, "")
                     fname = os.path.join(
-                        base_dir, f"round{current_round}_chan{channel}.csv"
+                        base_dir, f"{method_name}_round{current_round}_chan{channel}.csv"
                     )
                     with open(fname, "w", newline="") as f:
                         w = csv.DictWriter(f, fieldnames=ordered_cols)
                         w.writeheader()
                         w.writerows(rows_list)
-                    self.log.emit(f"💾 saved {fname}")
+                    self.log.emit(f"📂 saved {fname}")
 
                 if r < self.repeat:
                     self.log.emit(f"⏳ Wait {self.delay_round}s before next round …")
@@ -171,7 +167,7 @@ class ProtocolWorker(QThread):
                 f.close()
             ser.close()
             await asyncio.gather(*[m.disconnect() for m in managers.values()])
-            self.log.emit("🏁 All rounds done.")
+            self.log.emit("🏎 All rounds done.")
             self.finished.emit(True)
 
         try:
@@ -179,8 +175,7 @@ class ProtocolWorker(QThread):
         except Exception as e:
             self.log.emit(f"Error: {e}")
             self.finished.emit(False)
-
-
+            
 class ProtocolRunnerPage(QWidget):
     def __init__(self):
         super().__init__()
@@ -188,6 +183,7 @@ class ProtocolRunnerPage(QWidget):
         self.refresh_ports()
         self.worker = None
         self.method_paths = []
+        self.current_method_index = 0
         self.setStyleSheet("""
             QWidget {
                 background: #181828;
@@ -265,7 +261,6 @@ class ProtocolRunnerPage(QWidget):
         layout.setSpacing(18)
         layout.setContentsMargins(24, 20, 24, 20)
 
-        # Top: Port selection
         port_row = QHBoxLayout()
         port_row.addWidget(QLabel("COM Port:"))
         self.port_combo = QComboBox()
@@ -276,7 +271,6 @@ class ProtocolRunnerPage(QWidget):
         port_row.addWidget(refresh_btn)
         layout.addLayout(port_row)
 
-        # Method file
         method_row = QHBoxLayout()
         self.method_line = QLabel("No method files selected.")
         self.method_line.setWordWrap(True)
@@ -287,7 +281,6 @@ class ProtocolRunnerPage(QWidget):
         method_row.addWidget(browse_btn)
         layout.addLayout(method_row)
 
-        # Params
         params_row = QHBoxLayout()
         self.repeat_spin = QSpinBox(); self.repeat_spin.setRange(1, 9999)
         self.delay_rounds_spin = QSpinBox(); self.delay_rounds_spin.setRange(0, 9999)
@@ -297,7 +290,6 @@ class ProtocolRunnerPage(QWidget):
         params_row.addWidget(QLabel("Delay Scan (s):")); params_row.addWidget(self.delay_scans_spin)
         layout.addLayout(params_row)
 
-        # Start button and progress
         row2 = QHBoxLayout()
         self.start_btn = QPushButton("Start Protocol")
         self.start_btn.clicked.connect(self.start_protocol)
@@ -306,18 +298,16 @@ class ProtocolRunnerPage(QWidget):
         row2.addWidget(self.progress_label, 1)
         layout.addLayout(row2)
 
-        # Log/console area
         self.log_box = QTextEdit()
         self.log_box.setReadOnly(True)
         self.log_box.setMinimumHeight(120)
         layout.addWidget(self.log_box, 2)
-        
+
         self.estimate_label = QLabel("预计总时长: --")
         layout.addWidget(self.estimate_label)
         self.repeat_spin.valueChanged.connect(self.update_estimate)
         self.delay_rounds_spin.valueChanged.connect(self.update_estimate)
         self.delay_scans_spin.valueChanged.connect(self.update_estimate)
-        # self.method_line.textChanged.connect(self.update_estimate)
 
     def detect_device_name(self, port_info):
         manu = (port_info.manufacturer or "").lower()
@@ -329,7 +319,6 @@ class ProtocolRunnerPage(QWidget):
             return port_info.description or "Unknown Device"
 
     def update_estimate(self):
-        # path = self.method_line.text().strip()
         try:
             repeat = self.repeat_spin.value()
             dround = self.delay_rounds_spin.value()
@@ -340,16 +329,13 @@ class ProtocolRunnerPage(QWidget):
                     method = pspyfiles.load_method_file(path)
                     est = math.ceil(pspymethods.get_method_estimated_duration(method))
                     total_time += est
-                    
-                    totaltimeins = ((3 * dscan) + (4 * est) + (repeat * dround))
-                    totaltimeinm = round(totaltimeins / 60, 2)
-                    totaltimeinh = round(totaltimeins / 3600, 3)
-                    self.estimate_label.setText(
-                        f"预计总时长: {totaltimeins}s / {totaltimeinm}min / {totaltimeinh}h"
-                    )
-                else:
-                    self.estimate_label.setText("预计总时长: --")
-        except Exception as e:
+            totaltimeins = ((3 * dscan) + (4 * total_time) + (repeat * dround))
+            totaltimeinm = round(totaltimeins / 60, 2)
+            totaltimeinh = round(totaltimeins / 3600, 3)
+            self.estimate_label.setText(
+                f"预计总时长: {totaltimeins}s / {totaltimeinm}min / {totaltimeinh}h"
+            )
+        except Exception:
             self.estimate_label.setText("预计总时长: 计算失败")
 
     def refresh_ports(self):
@@ -362,36 +348,46 @@ class ProtocolRunnerPage(QWidget):
             self.port_combo.addItem("(No COM port found)", "")
 
     def select_method_file(self):
-        paths, _ = QFileDialog.getOpenFileName(self, "Select Method File(s)", "", "Method files (*.psmethod)")
-        if paths:
-            if (paths not in self.method_paths):
-                self.method_paths.insert(-1, paths)
+        path, _ = QFileDialog.getOpenFileName(self, "Select Method File", "", "Method files (*.psmethod)")
+        if path:
+            if path not in self.method_paths:
+                self.method_paths.append(path)
             display_names = [os.path.basename(str(p)) for p in self.method_paths]
             self.method_line.setText(" | ".join(display_names))
             self.update_estimate()
 
     def start_protocol(self):
-        port = self.port_combo.currentData()
-        method = self.method_paths
-        if not method:
+        self.current_method_index = 0
+        if not self.method_paths:
             QMessageBox.warning(self, "Warning", "No method files selected.")
             return
-        repeat = self.repeat_spin.value()
-        dround = self.delay_rounds_spin.value()
-        dscan = self.delay_scans_spin.value()
+        port = self.port_combo.currentData()
         if not port:
             QMessageBox.warning(self, "Error", "No COM port selected.")
-            return
-        if not os.path.isfile(method):
-            QMessageBox.warning(self, "Error", "No right method file selected.")
             return
         self.log_box.clear()
         self.progress_label.setText("Status: Running…")
         self.start_btn.setEnabled(False)
-        self.worker = ProtocolWorker(port, method, repeat, dround, dscan)
+        self.run_next_method()
+
+    def run_next_method(self):
+        if self.current_method_index >= len(self.method_paths):
+            self.progress_label.setText("Status: All Done!")
+            self.start_btn.setEnabled(True)
+            return
+
+        port = self.port_combo.currentData()
+        repeat = self.repeat_spin.value()
+        dround = self.delay_rounds_spin.value()
+        dscan = self.delay_scans_spin.value()
+        method_path = self.method_paths[self.current_method_index]
+        self.current_method_index += 1
+        self.log_box.append(f"\n=== Running: {os.path.basename(method_path)} ===")
+
+        self.worker = ProtocolWorker(port, method_path, repeat, dround, dscan)
         self.worker.log.connect(self.log_box.append)
         self.worker.progress.connect(self.progress_label.setText)
-        self.worker.finished.connect(self.protocol_done)
+        self.worker.finished.connect(lambda ok: self.run_next_method())
         self.worker.start()
 
     def protocol_done(self, ok):
