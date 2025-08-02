@@ -334,7 +334,7 @@ class ProtocolRunnerPage(QWidget):
                     method = pspyfiles.load_method_file(path)
                     est = math.ceil(pspymethods.get_method_estimated_duration(method))
                     total_time += est
-            totaltimeins = ((3 * dscan) + (4 * total_time) + (repeat * dround))
+            totaltimeins = ((3 * dscan) + (4 * total_time) + dround) * repeat
             totaltimeinm = round(totaltimeins / 60, 2)
             totaltimeinh = round(totaltimeins / 3600, 3)
             self.estimate_label.setText(
