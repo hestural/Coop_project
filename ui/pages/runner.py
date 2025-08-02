@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (
     QLabel, QSpinBox, QTextEdit, QFileDialog, QApplication, QMessageBox, QCheckBox
 )
 from PySide6.QtCore import Qt, QThread, Signal
-import os, math, serial, os, csv, time, asyncio
+import os, math, serial, csv, time, asyncio
 from pspython import pspymethods, pspyfiles, pspyinstruments
 
 class ProtocolWorker(QThread):
@@ -13,7 +13,7 @@ class ProtocolWorker(QThread):
     progress = Signal(str)
     finished = Signal(bool)
 
-    def __init__(self, port, method_path, repeat, delay_round, delay_scan, use_hardsync):
+    def __init__(self, port, method_path, repeat, delay_round, delay_scan, use_hardsync, round_index):
         super().__init__()
         self.port = port
         self.method_path = method_path
@@ -22,161 +22,158 @@ class ProtocolWorker(QThread):
         self.delay_scan = delay_scan
         self._running = True
         self.use_hardsync = use_hardsync
+        self.round_index = round_index
 
     def stop(self):
         self._running = False
 
     def run(self):
-        async def async_protocol():
-            def ensure_dir(path):
-                if not os.path.exists(path):
-                    os.makedirs(path, exist_ok=True)
-                return path
-
-            def open_writer(path, header):
-                f = open(path, "a", newline="")
-                if f.tell() == 0:
-                    csv.writer(f).writerow(header)
-                return f, csv.writer(f)
-
-            async def setup_instruments(cb_factory):
-                instruments = await pspyinstruments.discover_instruments_async()
-                self.log.emit(f"🔍 Found {len(instruments)} instrument(s).")
-                managers = {}
-                for idx, inst in enumerate(instruments, start=1):
-                    m = pspyinstruments.InstrumentManagerAsync(
-                        new_data_callback=cb_factory(idx)
-                    )
-                    ok = await m.connect(inst)
-                    if not ok:
-                        raise RuntimeError(f"❌ Cannot connect to instrument {idx}")
-                    managers[idx] = m
-                    self.log.emit(f"✅ Connected instrument {idx}: {inst.name}")
-                return managers
-
-            async def run_one_synchronized_measurement(managers, method):
-                main_id = 1
-                followers = [m for cid, m in managers.items() if cid != main_id]
-                init_tasks, meas_tasks = [], []
-                for m in followers:
-                    init_t, res_t = m.initiate_hardware_sync_follower_channel(method)
-                    init_tasks.append(init_t)
-                    meas_tasks.append(res_t)
-                await asyncio.gather(*init_tasks)
-                meas_tasks.append(managers[main_id].measure(method))
-                return await asyncio.gather(*meas_tasks)
-
-            buffer = {}
-            self.log.emit(f"📦 Attempting to open serial port: {self.port}")
-            try:
-                ser = serial.Serial(self.port, 9600, timeout=1)
-                self.log.emit("✅ Serial port opened successfully.")
-            except Exception as e:
-                self.log.emit(f"❌ Failed to open serial port: {e}")
-                raise
-            time.sleep(2)
-
-            out_dir = os.path.join(os.path.dirname(self.method_path), "round_files")
-            base_dir = ensure_dir(out_dir)
-            method = pspyfiles.load_method_file(self.method_path)
-            method.use_hardware_sync = self.use_hardsync
-            # method.use_hardware_sync = True
-            method_name = os.path.splitext(os.path.basename(self.method_path))[0]
-
-            file_cache = {}
-            current_round, current_cmd = 0, 0
-
-            def writer_for(channel):
-                key = (current_round, channel)
-                if key not in file_cache:
-                    fname = os.path.join(base_dir, f"{method_name}_round{current_round}_chan{channel}.csv")
-                    f, w = open_writer(fname, header=["command", "point_index", "x", "y"])
-                    file_cache[key] = (f, w)
-                return file_cache[key][1]
-
-            def cb_factory(channel):
-                def _cb(new_data):
-                    round_buf = buffer.setdefault(current_round, {}) \
-                        .setdefault(channel, {}) \
-                        .setdefault(current_cmd, [])
-                    for pt in new_data:
-                        round_buf.append((
-                            pt.get("index"),
-                            pt.get("x"),
-                            pt.get("y"),
-                        ))
-                return _cb
-
-            managers = await setup_instruments(cb_factory)
-
-            for r in range(1, self.repeat + 1):
-                if not self._running:
-                    self.log.emit("Protocol cancelled.")
-                    self.finished.emit(False)
-                    return
-
-                current_round = r
-                self.progress.emit(f"Round {r} / {self.repeat}")
-                self.log.emit(f"\n▶ Round {r}/{self.repeat}")
-
-                for cmd in (1, 2, 3, 4):
-                    if not self._running:
-                        self.log.emit("Protocol cancelled.")
-                        self.finished.emit(False)
-                        return
-
-                    current_cmd = cmd
-                    self.log.emit(f"📡 Send '{cmd}' to serial")
-                    ser.write(str(cmd).encode())
-                    time.sleep(self.delay_scan + 1)
-
-                    try:
-                        await run_one_synchronized_measurement(managers, method)
-                        self.log.emit(f"  • Got data for cmd {cmd}.")
-                    except Exception as e:
-                        self.log.emit(f"❌ Measurement error: {e}")
-
-                for channel, cmd_dict in buffer.pop(current_round, {}).items():
-                    rows = {}
-                    for cmd_id, points in cmd_dict.items():
-                        for idx, x, y in points:
-                            row = rows.setdefault(idx, {"point_index": idx})
-                            row[f"cmd{cmd_id}_x"] = x
-                            row[f"cmd{cmd_id}_y"] = y
-                    ordered_cols = ["point_index"] + [
-                        f"cmd{c}_{xy}"
-                        for c in (1, 2, 3, 4)
-                        for xy in ("x", "y")
-                    ]
-                    rows_list = [rows[k] for k in sorted(rows)]
-                    for row in rows_list:
-                        for col in ordered_cols:
-                            row.setdefault(col, "")
-                    fname = os.path.join(
-                        base_dir, f"{method_name}_round{current_round}_chan{channel}.csv"
-                    )
-                    with open(fname, "w", newline="") as f:
-                        w = csv.DictWriter(f, fieldnames=ordered_cols)
-                        w.writeheader()
-                        w.writerows(rows_list)
-                    self.log.emit(f"📂 saved {fname}")
-
-                if r < self.repeat:
-                    self.log.emit(f"⏳ Wait {self.delay_round}s before next round …")
-                    time.sleep(self.delay_round)
-
-            for (f, _) in file_cache.values():
-                f.close()
-            ser.close()
-            await asyncio.gather(*[m.disconnect() for m in managers.values()])
-            self.log.emit("🏎 All rounds done.")
-            self.finished.emit(True)
-
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
         try:
-            asyncio.run(async_protocol())
+            loop.run_until_complete(self.async_protocol())
         except Exception as e:
             self.log.emit(f"Error: {e}")
             self.finished.emit(False)
+        finally:
+            loop.close()
+
+    async def async_protocol(self):
+        def ensure_dir(path):
+            if not os.path.exists(path):
+                os.makedirs(path, exist_ok=True)
+            return path
+
+        def open_writer(path, header):
+            f = open(path, "a", newline="")
+            if f.tell() == 0:
+                csv.writer(f).writerow(header)
+            return f, csv.writer(f)
+
+        async def setup_instruments(cb_factory):
+            instruments = await pspyinstruments.discover_instruments_async()
+            self.log.emit(f"🔍 Found {len(instruments)} instrument(s).")
+            managers = {}
+            for idx, inst in enumerate(instruments, start=1):
+                m = pspyinstruments.InstrumentManagerAsync(
+                    new_data_callback=cb_factory(idx)
+                )
+                ok = await m.connect(inst)
+                if not ok:
+                    raise RuntimeError(f"❌ Cannot connect to instrument {idx}")
+                managers[idx] = m
+                self.log.emit(f"✅ Connected instrument {idx}: {inst.name}")
+            return managers
+
+        async def run_one_synchronized_measurement(managers, method):
+            main_id = 1
+            followers = [m for cid, m in managers.items() if cid != main_id]
+            init_tasks, meas_tasks = [], []
+            for m in followers:
+                init_t, res_t = m.initiate_hardware_sync_follower_channel(method)
+                init_tasks.append(init_t)
+                meas_tasks.append(res_t)
+            await asyncio.gather(*init_tasks)
+            meas_tasks.append(managers[main_id].measure(method))
+            return await asyncio.gather(*meas_tasks)
+
+        buffer = {}
+        self.log.emit(f"📦 Attempting to open serial port: {self.port}")
+        try:
+            ser = serial.Serial(self.port, 9600, timeout=1)
+            self.log.emit("✅ Serial port opened successfully.")
+        except Exception as e:
+            self.log.emit(f"❌ Failed to open serial port: {e}")
+            raise
+        time.sleep(2)
+
+        out_dir = os.path.join(os.path.dirname(self.method_path), "round_files")
+        base_dir = ensure_dir(out_dir)
+        method = pspyfiles.load_method_file(self.method_path)
+        method.use_hardware_sync = self.use_hardsync
+        method_name = os.path.splitext(os.path.basename(self.method_path))[0]
+
+        file_cache = {}
+        current_cmd = 0
+
+        def writer_for(channel):
+            key = (self.round_index, channel)
+            if key not in file_cache:
+                fname = os.path.join(base_dir, f"{method_name}_round{self.round_index}_chan{channel}.csv")
+                f, w = open_writer(fname, header=["command", "point_index", "x", "y"])
+                file_cache[key] = (f, w)
+            return file_cache[key][1]
+
+        def cb_factory(channel):
+            def _cb(new_data):
+                round_buf = buffer.setdefault(self.round_index, {}) \
+                    .setdefault(channel, {}) \
+                    .setdefault(current_cmd, [])
+                for pt in new_data:
+                    round_buf.append((pt.get("index"), pt.get("x"), pt.get("y")))
+            return _cb
+
+        managers = await setup_instruments(cb_factory)
+
+        self.log.emit(f"[Debug] Starting repeat round index: {self.round_index}")
+        self.progress.emit(f"Round {self.round_index}")
+        self.log.emit(f"\n▶ Round {self.round_index}")
+
+        for cmd in (1, 2, 3, 4):
+            if not self._running:
+                self.log.emit("Protocol cancelled.")
+                self.finished.emit(False)
+                return
+
+            current_cmd = cmd
+            self.log.emit(f"📡 Send '{cmd}' to serial")
+            ser.write(str(cmd).encode())
+            time.sleep(self.delay_scan + 1)
+
+            try:
+                await run_one_synchronized_measurement(managers, method)
+                self.log.emit(f"  • Got data for cmd {cmd}.")
+            except Exception as e:
+                self.log.emit(f"❌ Measurement error: {e}")
+
+        for channel, cmd_dict in buffer.pop(self.round_index, {}).items():
+            rows = {}
+            for cmd_id, points in cmd_dict.items():
+                for idx, x, y in points:
+                    row = rows.setdefault(idx, {"point_index": idx})
+                    row[f"cmd{cmd_id}_x"] = x
+                    row[f"cmd{cmd_id}_y"] = y
+            ordered_cols = ["point_index"] + [
+                f"cmd{c}_{xy}"
+                for c in (1, 2, 3, 4)
+                for xy in ("x", "y")
+            ]
+            rows_list = [rows[k] for k in sorted(rows)]
+            for row in rows_list:
+                for col in ordered_cols:
+                    row.setdefault(col, "")
+            fname = os.path.join(
+                base_dir, f"{method_name}_round{self.round_index}_chan{channel}.csv"
+            )
+            with open(fname, "w", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=ordered_cols)
+                w.writeheader()
+                w.writerows(rows_list)
+            self.log.emit(f"📂 saved {fname}")
+
+        self.log.emit(f"⏳ Wait {self.delay_round}s before next round …")
+        time.sleep(self.delay_round)
+
+        for f, _ in file_cache.values():
+            f.close()
+        ser.close()
+        await asyncio.gather(*[m.disconnect() for m in managers.values()])
+        buffer.clear()
+        file_cache.clear()
+        self.log.emit(f"[Debug] Finished repeat round index: {self.round_index}")
+        self.log.emit("🏎 Round done.")
+        self.finished.emit(True)
+
             
 class ProtocolRunnerPage(QWidget):
     def __init__(self):
@@ -427,7 +424,7 @@ class ProtocolRunnerPage(QWidget):
 
         self.log_box.append(f"\n▶ Round {self.current_round}/{self.total_rounds} — Running: {os.path.basename(method_path)}")
 
-        self.worker = ProtocolWorker(port, method_path, repeat, dround, dscan, hsync)
+        self.worker = ProtocolWorker(port, method_path, repeat, dround, dscan, hsync, self.current_round)
         self.worker.log.connect(self.log_box.append)
         self.worker.progress.connect(self.progress_label.setText)
         self.worker.finished.connect(lambda ok: self.run_next_method_in_round())
