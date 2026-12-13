@@ -368,7 +368,7 @@ class ProtocolRunnerPage(QWidget):
         layout.setSpacing(14)
         layout.setContentsMargins(20, 20, 20, 20)
 
-        title = QLabel(f"PalmSens SWV Sweep Runner {APP_VERSION}")
+        title = QLabel(f"ElectroLab Suite — PalmSens SWV Runner {APP_VERSION}")
         layout.addWidget(title)
 
         out_row = QHBoxLayout()

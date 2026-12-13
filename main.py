@@ -4,6 +4,8 @@ import sys
 
 def main():
     app = QApplication(sys.argv)
+    app.setApplicationName("ElectroLab Suite")
+    app.setApplicationDisplayName("ElectroLab Suite")
     window = MainWindow()
     window.show()
     sys.exit(app.exec())

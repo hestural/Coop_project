@@ -119,7 +119,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowFlags(Qt.FramelessWindowHint)
-        # self.setWindowTitle("Electrochem Application")
+        self.setWindowTitle("ElectroLab Suite")
         self.setGeometry(100, 100, 1280, 700)
         self.sidebar_margin = 15
         self.sidebar_expanded_width = 120
@@ -145,7 +145,7 @@ class MainWindow(QMainWindow):
         self.menu_button = QPushButton("☰")
         self.menu_button.setFixedSize(40, 40)
         self.menu_button.setObjectName("MenuButton")
-        self.title_label = QLabel("Dashboard")
+        self.title_label = QLabel("ElectroLab Suite")
         self.title_label.setFont(QFont("Segoe UI", 16, QFont.Bold))
         
         # Window control buttons

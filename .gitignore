@@ -8,4 +8,5 @@ dist/
 build/
 test.py
 ui/pages/__pycache__/
+__pycache__/
 *.py[cod]
