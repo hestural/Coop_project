@@ -1,4 +1,5 @@
 import serial
+import re
 import serial.tools.list_ports
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
@@ -20,22 +21,29 @@ def detect_device_name(port_info):
 
 class SerialReader(QThread):
     data_received = Signal(str)
+    failed = Signal(str)
+
     def __init__(self, ser):
         super().__init__()
         self.ser = ser
         self.running = True
 
     def run(self):
-        while self.running and self.ser.is_open:
-            if self.ser.in_waiting:
-                data = self.ser.readline().decode(errors='ignore').strip()
-                self.data_received.emit(data)
+        try:
+            while self.running and self.ser.is_open:
+                data = self.ser.readline()
+                if data:
+                    self.data_received.emit(data.decode(errors="replace").strip())
+        except OSError as exc:
+            self.failed.emit(str(exc))
 
     def stop(self):
         self.running = False
         self.wait()
 
 class SerialMonitorPage(QWidget):
+    block_changed = Signal(int)
+
     def __init__(self):
         super().__init__()
         self.ser = None
@@ -162,7 +170,7 @@ class SerialMonitorPage(QWidget):
             self.textbox.append("⚠️ No COM port selected.")
             return
         try:
-            self.ser = serial.Serial(port, 9600, timeout=1)
+            self.ser = serial.Serial(port, 9600, timeout=0.25, write_timeout=1)
             self.textbox.append(f"✅ Connected to {port}")
             self.connect_btn.setText("Disconnect")
             self.connect_btn.clicked.disconnect()
@@ -171,9 +179,15 @@ class SerialMonitorPage(QWidget):
                 b.setEnabled(True)
             self.reader_thread = SerialReader(self.ser)
             self.reader_thread.data_received.connect(self.update_textbox)
+            self.reader_thread.failed.connect(self.serial_error)
             self.reader_thread.start()
         except Exception as e:
             self.textbox.append(f"❌ Failed to connect: {e}")
+
+    def serial_error(self, error):
+        if self.sender() is self.reader_thread:
+            self.textbox.append(f"Serial error: {error}")
+            self.disconnect_serial()
 
     def disconnect_serial(self):
         if self.reader_thread:
@@ -191,22 +205,21 @@ class SerialMonitorPage(QWidget):
 
     def send_block(self, number):
         if self.ser and self.ser.is_open:
-            self.ser.write(f"{number}\n".encode())
+            try:
+                self.ser.write(f"{number}\n".encode())
+            except OSError as exc:
+                self.textbox.append(f"Serial error: {exc}")
+                self.disconnect_serial()
+                return
             self.textbox.append(f"> Sent: {number}")
         else:
             self.textbox.append("⚠️ Serial port not connected.")
 
     def update_textbox(self, data):
         self.textbox.append(f"< Received: {data}")
-        ###############################################################
-        # This is not working for now as I don't know the return value#
-        ###############################################################
-        if data.startswith("Received "):
-            try:
-                block_num = int(data.split()[2])
-                self.current_block_label.setText(f"Block: {block_num}")
-            except Exception:
-                pass
+        match = re.fullmatch(r"Received\s+(?:block\s+)?(\d+)", data, re.I)
+        if match:
+            self.block_changed.emit(int(match[1]))
 
     def closeEvent(self, event):
         if self.reader_thread:

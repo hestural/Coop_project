@@ -4,5 +4,5 @@ class SettingsPage(QWidget):
     def __init__(self):
         super().__init__()
         layout = QVBoxLayout()
-        layout.addWidget(QLabel("Settings Page"))
+        layout.addWidget(QLabel("Sweep settings and hardware synchronization are configured in Control Panel."))
         self.setLayout(layout)

@@ -210,6 +210,8 @@ class MainWindow(QMainWindow):
         self.mutiplexer = SerialMonitorPage()
         self.real_time_plot_page = RealTimePlotPage()
         self.settings_page = SettingsPage()
+        for page in (self.control_panel_page, self.mutiplexer):
+            page.block_changed.connect(self.display_block)
         self.fileexploer_page = FileExplorerPage()
         
         # Testing the connect
@@ -237,6 +239,22 @@ class MainWindow(QMainWindow):
         
         # Add the content widget to the main layout (after TopBar)
         self.main_layout.addWidget(self.content_widget)
+
+    def display_block(self, block):
+        self.current_block_label.setText(f"Block: {block}")
+
+    def closeEvent(self, event):
+        worker = self.control_panel_page.worker
+        if worker and worker.isRunning():
+            event.ignore()
+            self.setEnabled(False)
+            self.title_label.setText("Finishing current measurement before closing…")
+            worker.stop()
+            QTimer.singleShot(150, self.close)
+            return
+        if self.mutiplexer.reader_thread or self.mutiplexer.ser:
+            self.mutiplexer.disconnect_serial()
+        event.accept()
 
     def make_page_switcher(self, index, stack):
         return lambda checked=False: stack.setCurrentIndex(index)

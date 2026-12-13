@@ -42,10 +42,13 @@ class RealTimePlotPage(QWidget):
         lay.addWidget(self.scroll, 1)
 
         self.cards = []
+        self.restoring = True
         self.restore_plot_state()
+        self.restoring = False
 
     def add_plot_card(self, file_path, x=None, y=None):
-        card = PlotCard(file_path, remove_callback=self.remove_card)
+        card = PlotCard(file_path, remove_callback=self.remove_card, x_init=x, y_init=y)
+        card.changed.connect(self.save_plot_state)
         self.cards_layout.addWidget(card)
         self.cards.append(card)
         self.save_plot_state()
@@ -62,6 +65,8 @@ class RealTimePlotPage(QWidget):
 
     def save_plot_state(self):
         """Saves info about all open plot cards to disk."""
+        if self.restoring:
+            return
         state = []
         for card in self.cards:
             state.append({

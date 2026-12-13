@@ -155,9 +155,9 @@ class FileItemWidget(QFrame):
         # icon
         ext = os.path.splitext(filepath)[1].lower()
         if ext in [".xls", ".xlsx"]:
-            icon = QIcon("ui/pages/assets/excel.svg")
+            icon = QIcon(self.resource_path("ui/pages/assets/excel.svg"))
         else:
-            icon = QIcon("ui/pages/assets/csv.svg")
+            icon = QIcon(self.resource_path("ui/pages/assets/csv.svg"))
         icon_lbl = QLabel()
         icon_lbl.setPixmap(icon.pixmap(22, 22))
         lay.addWidget(icon_lbl)
@@ -181,7 +181,7 @@ class FileItemWidget(QFrame):
         btn_ai = QPushButton(QIcon(self.resource_path("ui/pages/assets/ai.svg")), "")
         btn_ai.setToolTip("Send to AI area")
         btn_ai.setIconSize(QSize(18, 18))
-        btn_ai.clicked.connect(lambda _: ai_callback(filepath))
+        btn_ai.setHidden(True)
 
         btn_del = QPushButton(QIcon(self.resource_path("ui/pages/assets/delete.svg")), "")
         btn_del.setToolTip("Delete file")

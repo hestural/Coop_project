@@ -4,7 +4,8 @@ import numpy as np
 
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QLabel, QComboBox, QPushButton
 from PySide6.QtGui import QIcon, QPixmap, QImage, QCursor
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -14,6 +15,8 @@ import qtawesome as qta
 import sys, os
 
 class PlotCard(QFrame):
+    changed = Signal()
+
     def __init__(self, file_path, remove_callback=None, x_init=None, y_init=None):
         super().__init__()
         self.file_path = file_path
@@ -86,6 +89,7 @@ class PlotCard(QFrame):
             return
 
         self.df = df
+        df.columns = df.columns.map(str)
         columns = list(df.columns)
         if len(columns) < 2:
             lay.addWidget(QLabel("File needs at least two columns."))
@@ -101,6 +105,10 @@ class PlotCard(QFrame):
         self.ybox = QComboBox()
         self.ybox.addItems(columns)
         self.ybox.setCurrentIndex(1 if len(columns) > 1 else 0)
+        for box, initial in ((self.xbox, x_init), (self.ybox, y_init)):
+            if initial in columns:
+                box.setCurrentText(initial)
+            box.currentIndexChanged.connect(lambda _: self.changed.emit())
         xy_lay.addWidget(self.ybox)
         plot_btn = QPushButton("Plot")
         plot_btn.clicked.connect(self.plot)
@@ -109,7 +117,7 @@ class PlotCard(QFrame):
 
         self.preview = QLabel()
         self.preview.setCursor(QCursor(Qt.PointingHandCursor))
-        self.preview.setToolTip("Click to enlarge")
+        self.preview.setToolTip("Preview of first 300 rows. Click to enlarge full dataset")
         self.preview.setStyleSheet("color:#99a; font-size:13px; background:#252546; border-radius:11px; min-height:120px;")
         self.preview.setAlignment(Qt.AlignCenter)
         lay.addWidget(self.preview, 1)
@@ -199,7 +207,19 @@ class PlotCard(QFrame):
         self.preview.setPixmap(pixmap)
 
     def export_plot(self):
-        print("Export plot (implement)")
+        path, _ = QFileDialog.getSaveFileName(self, "Export plot", "plot.png", "PNG (*.png)")
+        if not path:
+            return
+        x, y = self.xbox.currentText(), self.ybox.currentText()
+        fig, ax = plt.subplots()
+        try:
+            ax.plot(self.df[x], self.df[y])
+            ax.set(xlabel=x, ylabel=y)
+            fig.savefig(path, dpi=200, bbox_inches="tight", format="png")
+        except (OSError, ValueError, TypeError) as exc:
+            QMessageBox.warning(self, "Export failed", str(exc))
+        finally:
+            plt.close(fig)
 
     def show_stats(self):
         x = self.xbox.currentText()

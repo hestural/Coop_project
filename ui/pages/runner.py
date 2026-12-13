@@ -3,7 +3,7 @@ import itertools
 import math
 import os
 import sys
-import time
+from core.records import APP_VERSION, Run, by_channel, now
 
 import serial
 import serial.tools.list_ports
@@ -27,8 +27,6 @@ from PySide6.QtWidgets import (
 )
 
 import pypalmsens as ps
-
-APP_VERSION = "v0.1.0"
 
 
 def parse_number_list(text: str, cast=float):
@@ -65,30 +63,12 @@ def list_serial_ports():
 
 
 def build_amplitudes_from_range(min_mv: float, max_mv: float, step_mv: float):
-    if step_mv <= 0:
-        raise ValueError("Amplitude step must be > 0")
-    if max_mv < min_mv:
-        raise ValueError("Amplitude max must be >= min")
-    vals = []
-    x = min_mv
-    while x <= max_mv + 1e-9:
-        vals.append(round(x, 6))
-        x += step_mv
-    return [v / 1000.0 for v in vals]
-
-
-def fmt_amp(amp_v: float) -> str:
-    return f"{amp_v:.3f}".replace(".", "p")
-
-
-def get_index_to_channel(is_12_ch: bool):
-    return [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1] if is_12_ch else [2, 3, 4, 1]
-
-
-def ensure_block_channel_folders(base_dir: str, block: int, channels):
-    block_dir = os.path.join(base_dir, f"B{block:02d}")
-    for ch in channels:
-        os.makedirs(os.path.join(block_dir, f"CH{ch:02d}"), exist_ok=True)
+    if not all(math.isfinite(v) and v > 0 for v in (min_mv, max_mv, step_mv)) or max_mv < min_mv:
+        raise ValueError("Use positive finite amplitudes and step, with max >= min.")
+    count = math.floor((max_mv - min_mv) / step_mv + 1e-9) + 1
+    if count > 10000:
+        raise ValueError("Too many amplitude steps.")
+    return [round(min_mv + i * step_mv, 9) / 1000 for i in range(count)]
 
 
 def build_swv_method(
@@ -120,17 +100,14 @@ def build_swv_method(
         amplitude=float(amp_v),
         frequency=float(freq_hz),
     )
-    try:
-        method.general.use_hardware_sync = bool(use_hardsync)
-    except Exception:
-        pass
+    method.general.use_hardware_sync = bool(use_hardsync)
     return method
 
 
 class ProtocolWorker(QThread):
     log = Signal(str)
     progress = Signal(str)
-    finished = Signal(bool)
+    block_changed = Signal(int)
 
     def __init__(self, cfg: dict):
         super().__init__()
@@ -140,29 +117,41 @@ class ProtocolWorker(QThread):
     def stop(self):
         self._running = False
 
+    async def pause(self, seconds):
+        deadline = asyncio.get_running_loop().time() + seconds
+        while self._running:
+            left = deadline - asyncio.get_running_loop().time()
+            if left <= 0:
+                break
+            await asyncio.sleep(min(left, 0.1))
+
     def run(self):
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
+        self.success = False
+        record = None
         try:
-            loop.run_until_complete(self.async_protocol())
-            if self._running:
-                self.finished.emit(True)
-            else:
-                self.finished.emit(False)
+            record = Run(self.cfg, ps.__version__)
+            self.log.emit(f"Run folder: {record.path}")
+            asyncio.run(self.async_protocol(record))
+            if self._running and record.info["saved"] != record.info["expected"]:
+                raise RuntimeError("Incomplete measurement set")
+            record.update(status="complete" if self._running else "cancelled", ended=now())
+            self.success = self._running
+            self.log.emit("All rounds finished." if self.success else "Stopped.")
         except Exception as exc:
             self.log.emit(f"Error: {exc}")
-            self.finished.emit(False)
-        finally:
-            loop.close()
+            if record:
+                try:
+                    record.update(status="failed", error=str(exc), ended=now())
+                except OSError as err:
+                    self.log.emit(f"Cannot update run status: {err}")
 
-    async def async_protocol(self):
+    async def async_protocol(self, record):
         cfg = self.cfg
-        base_dir = cfg["base_dir"]
         freqs = cfg["freqs"]
         amps = cfg["amps"]
         wait_time = cfg["wait_time"]
         rounds = cfg["rounds"]
-        index_to_channel = cfg["index_to_channel"]
+        channels = cfg["channels"]
         switcher_enabled = cfg["block_switch_enabled"]
         switcher_port = cfg["block_switch_port"]
         block_settle_time = cfg["block_settle_time"]
@@ -175,16 +164,24 @@ class ProtocolWorker(QThread):
                 if not switcher_port:
                     raise ValueError("Block switcher enabled but no COM port selected.")
                 self.log.emit(f"Connecting block switcher on {switcher_port} @ 9600...")
-                ser = serial.Serial(switcher_port, 9600, timeout=1)
-                await asyncio.sleep(2.0)
+                ser = serial.Serial(switcher_port, 9600, timeout=1, write_timeout=2)
+                await self.pause(2.0)
                 self.log.emit("Block switcher connected.")
 
+            if not self._running:
+                return
             self.log.emit("Discovering PalmSens instruments...")
             instruments = await ps.discover_async()
             self.log.emit(f"Discovered {len(instruments)} instrument(s).")
             if not instruments:
                 raise RuntimeError("No PalmSens instruments discovered.")
 
+            devices = by_channel(instruments, channels)
+            if len({i.name for i in instruments}) != 1:
+                raise ValueError("Select a single multichannel instrument.")
+            record.update(instruments={ch: devices[ch].id for ch in channels})
+            if not self._running:
+                return
             total_combos = rounds * blocks_total * len(freqs) * len(amps) * repeats_per_combo
             combo_counter = 0
 
@@ -207,11 +204,11 @@ class ProtocolWorker(QThread):
                             self.log.emit(f"Switching to block {block}...")
                             ser.write(msg.encode("utf-8"))
                             self.log.emit(f"Sent {block} to switcher. Waiting {block_settle_time:.1f}s...")
-                            await asyncio.sleep(block_settle_time)
+                            await self.pause(block_settle_time)
                         else:
                             self.log.emit(f"(No switcher) Starting block {block}...")
 
-                        ensure_block_channel_folders(base_dir, block, index_to_channel)
+                        self.block_changed.emit(block)
 
                         for freq_hz, amp_v in itertools.product(freqs, amps):
                             for repeat_idx in range(1, repeats_per_combo + 1):
@@ -244,49 +241,24 @@ class ProtocolWorker(QThread):
                                 )
 
                                 measurements = await pool.measure(method)
-                                if len(measurements) != len(index_to_channel):
-                                    self.log.emit(
-                                        f"Warning: got {len(measurements)} measurements but channel map "
-                                        f"expects {len(index_to_channel)}."
-                                    )
-
-                                for i, measurement in enumerate(measurements):
-                                    if not self._running:
-                                        self.log.emit("Protocol cancelled during save.")
-                                        return
-
-                                    df = measurement.dataset.to_dataframe()
-                                    ch = index_to_channel[i] if i < len(index_to_channel) else (i + 1)
-                                    ch_dir = os.path.join(base_dir, f"B{block:02d}", f"CH{ch:02d}")
-                                    os.makedirs(ch_dir, exist_ok=True)
-
-                                    stem = (
-                                        f"R{round_idx:02d}_B{block:02d}_CH{ch:02d}"
-                                        f"_freq_{int(freq_hz)}Hz"
-                                        f"_amp_{fmt_amp(amp_v)}V"
-                                        f"_rep_{repeat_idx:02d}"
-                                    )
-                                    csv_path = os.path.join(ch_dir, stem + ".csv")
-                                    pssession_path = os.path.join(ch_dir, stem + ".pssession")
-
-                                    df.to_csv(csv_path, index=False)
-                                    try:
-                                        ps.save_session_file(pssession_path, [measurement])
-                                    except Exception as save_exc:
-                                        self.log.emit(f"Warning: failed to save session file for {stem}: {save_exc}")
+                                results = by_channel(measurements, channels)
+                                # Finish saving an acquired batch even after Stop.
+                                for ch in channels:
+                                    record.save(results[ch], ch, round_idx, block, freq_hz, amp_v,
+                                                repeat_idx, ps.save_session_file)
 
                                 self.log.emit(
                                     f"[Round {round_idx}][Block {block}] Done freq={freq_hz} Hz, amp={amp_v} V"
                                 )
                                 if wait_time > 0:
-                                    await asyncio.sleep(wait_time)
+                                    await self.pause(wait_time)
 
                     delay_round = cfg["delay_round"]
                     if round_idx < rounds and delay_round > 0 and self._running:
                         self.log.emit(f"Waiting {delay_round}s before next round...")
-                        await asyncio.sleep(delay_round)
+                        await self.pause(delay_round)
 
-            self.log.emit("All rounds finished.")
+
         finally:
             if ser is not None:
                 try:
@@ -296,6 +268,8 @@ class ProtocolWorker(QThread):
 
 
 class ProtocolRunnerPage(QWidget):
+    block_changed = Signal(int)
+
     def __init__(self):
         super().__init__()
         self.worker = None
@@ -513,6 +487,7 @@ class ProtocolRunnerPage(QWidget):
         layout.addWidget(self.log_box, 1)
 
         tracked_widgets = [
+            self.base_dir_line,
             self.freq_list_line,
             self.amp_min_line,
             self.amp_max_line,
@@ -532,6 +507,8 @@ class ProtocolRunnerPage(QWidget):
         ]
         for widget in tracked_widgets:
             widget.textChanged.connect(self.update_estimate)
+        self.block_switch_enabled_check.toggled.connect(self.update_estimate)
+        self.port_combo.currentIndexChanged.connect(self.update_estimate)
         self.rounds_spin.valueChanged.connect(self.update_estimate)
         self.repeats_per_combo_spin.valueChanged.connect(self.update_estimate)
         self.blocks_total_spin.valueChanged.connect(self.update_estimate)
@@ -587,7 +564,7 @@ class ProtocolRunnerPage(QWidget):
             "delay_round": float(self.delay_round_line.text()),
             "blocks_total": self.blocks_total_spin.value(),
             "block_settle_time": float(self.block_settle_line.text()),
-            "index_to_channel": get_index_to_channel(self.is_12ch_check.isChecked()),
+            "channels": list(range(1, 13 if self.is_12ch_check.isChecked() else 5)),
             "cr_max": self.cr_max_line.text().strip(),
             "cr_min": self.cr_min_line.text().strip(),
             "cr_start": self.cr_start_line.text().strip(),
@@ -601,6 +578,13 @@ class ProtocolRunnerPage(QWidget):
             "use_hardsync": self.hardsync_check.isChecked(),
         }
 
+        for values in (freqs, amps):
+            if len(set(values)) != len(values) or not all(math.isfinite(x) and x > 0 for x in values):
+                raise ValueError("Use unique, positive, finite frequencies and amplitudes.")
+        if not all(math.isfinite(x) for x in cfg.values() if isinstance(x, float)):
+            raise ValueError("Parameters must be finite.")
+        if cfg["step_potential"] <= 0 or cfg["cond_time"] < 0:
+            raise ValueError("Use a positive potential step and nonnegative conditioning time.")
         if cfg["block_switch_enabled"] and not cfg["block_switch_port"]:
             raise ValueError("Block switcher is enabled but no valid COM port is selected.")
         if cfg["wait_time"] < 0 or cfg["delay_round"] < 0 or cfg["block_settle_time"] < 0:
@@ -614,7 +598,7 @@ class ProtocolRunnerPage(QWidget):
             total_combos = combos_per_round * cfg["rounds"]
             estimated_wait_only = total_combos * cfg["wait_time"] + max(0, cfg["rounds"] - 1) * cfg["delay_round"]
             self.estimate_label.setText(
-                f"Estimated combos: {total_combos} total | channels/map: {len(cfg['index_to_channel'])} | "
+                f"Estimated combos: {total_combos} total | channels/map: {len(cfg['channels'])} | "
                 f"wait-only time: {round(estimated_wait_only / 60, 2)} min"
             )
         except Exception:
@@ -623,15 +607,16 @@ class ProtocolRunnerPage(QWidget):
     def preview_protocol(self):
         try:
             cfg = self.collect_config()
-            combos = list(itertools.product(cfg["freqs"], cfg["amps"]))
-            self.append_log(f"Preview: {len(combos)} freq/amp combos per block.")
+            combos = itertools.product(cfg["freqs"], cfg["amps"])
+            count = len(cfg["freqs"]) * len(cfg["amps"])
+            self.append_log(f"Preview: {count} freq/amp combos per block.")
             self.append_log(
                 f"Rounds={cfg['rounds']}, blocks={cfg['blocks_total']}, repeat/combo={cfg['repeats_per_combo']}, "
-                f"channel-map={cfg['index_to_channel']}"
+                f"channel-map={cfg['channels']}"
             )
-            for freq_hz, amp_v in combos[:10]:
+            for freq_hz, amp_v in itertools.islice(combos, 10):
                 self.append_log(f"  freq={freq_hz} Hz, amp={amp_v} V")
-            if len(combos) > 10:
+            if count > 10:
                 self.append_log("  ...")
         except Exception as exc:
             QMessageBox.warning(self, "Invalid Input", str(exc))
@@ -651,7 +636,7 @@ class ProtocolRunnerPage(QWidget):
         self.append_log(f"Output folder: {cfg['base_dir']}")
         self.append_log(f"Frequencies: {cfg['freqs']}")
         self.append_log(f"Amplitudes: {cfg['amps']}")
-        self.append_log(f"Channel mapping: {cfg['index_to_channel']}")
+        self.append_log(f"Channel mapping: {cfg['channels']}")
         if cfg["block_switch_enabled"]:
             self.append_log(f"Block switcher COM: {cfg['block_switch_port']} @ 9600")
         else:
@@ -665,6 +650,7 @@ class ProtocolRunnerPage(QWidget):
         self.worker = ProtocolWorker(cfg)
         self.worker.log.connect(self.append_log)
         self.worker.progress.connect(self.progress_label.setText)
+        self.worker.block_changed.connect(self.block_changed)
         self.worker.finished.connect(self.protocol_done)
         self.worker.start()
 
@@ -673,7 +659,8 @@ class ProtocolRunnerPage(QWidget):
             self.append_log("Stop requested...")
             self.worker.stop()
 
-    def protocol_done(self, ok: bool):
+    def protocol_done(self):
+        ok = self.worker.success
         self.progress_label.setText("Status: Done" if ok else "Status: Stopped / Error")
         self.start_btn.setEnabled(True)
         self.stop_btn.setEnabled(False)

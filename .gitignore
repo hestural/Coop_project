@@ -1,5 +1,6 @@
 electrochem-env/
 venv/
+venv311/
 .env/
 data/
 plot_state.json

@@ -1,16 +1,14 @@
 # -*- mode: python ; coding: utf-8 -*-
-from PyInstaller.utils.hooks import collect_submodules
-from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.hooks import collect_all, copy_metadata
 
-datas = [('ui/pages/assets', 'ui/pages/assets')]
-binaries = []
-hiddenimports = []
-hiddenimports += collect_submodules('PySide6')
-tmp_ret = collect_all('PySide6')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
-tmp_ret = collect_all('shiboken6')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
-
+datas, binaries, hiddenimports = collect_all("pypalmsens")
+datas += [("ui/pages/assets", "ui/pages/assets")]
+for package in ("pythonnet", "clr_loader"):
+    data, libs, imports = collect_all(package)
+    datas += data + copy_metadata(package)
+    binaries += libs
+    hiddenimports += imports
+hiddenimports += ["openpyxl", "xlrd", "matplotlib.backends.backend_qtagg"]
 
 a = Analysis(
     ['main.py'],
@@ -37,7 +35,7 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     runtime_tmpdir=None,
     console=False,
